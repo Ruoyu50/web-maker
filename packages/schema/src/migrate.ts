@@ -1,0 +1,53 @@
+import { PROJECT_VERSION, ProjectSchema, type Project } from './project';
+
+type RawProject = Record<string, unknown>;
+
+/** A migration upgrades a raw project from version N to N + 1. */
+export type Migration = (raw: RawProject) => RawProject;
+
+/**
+ * Registry: key N migrates version N → N + 1.
+ * When PROJECT_VERSION becomes 2, add `1: (raw) => ({ ...raw, version: 2, ...changes })`.
+ */
+export const migrations: Readonly<Record<number, Migration>> = {};
+
+export class ProjectFormatError extends Error {
+  override name = 'ProjectFormatError';
+}
+
+/** Upgrade raw JSON to the current version and validate it. Throws ProjectFormatError. */
+export function migrateProject(
+  input: unknown,
+  registry: Readonly<Record<number, Migration>> = migrations,
+  targetVersion: number = PROJECT_VERSION,
+): Project {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new ProjectFormatError('Not a project: expected an object');
+  }
+  let raw = input as RawProject;
+  if (typeof raw.version !== 'number') {
+    throw new ProjectFormatError('Not a project: missing numeric "version"');
+  }
+  if (raw.version > targetVersion) {
+    throw new ProjectFormatError(
+      `Project version ${raw.version} is newer than this app supports (${targetVersion})`,
+    );
+  }
+  while ((raw.version as number) < targetVersion) {
+    const from = raw.version as number;
+    const step = registry[from];
+    if (!step) throw new ProjectFormatError(`No migration from version ${from}`);
+    raw = step(raw);
+    if (raw.version !== from + 1) {
+      throw new ProjectFormatError(`Migration from ${from} did not set version ${from + 1}`);
+    }
+  }
+  const result = ProjectSchema.safeParse(raw);
+  if (!result.success) {
+    const first = result.error.issues[0];
+    throw new ProjectFormatError(
+      `Invalid project: ${first?.message ?? 'unknown error'} at ${first?.path.join('.') ?? ''}`,
+    );
+  }
+  return result.data;
+}

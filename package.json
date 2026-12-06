@@ -1,0 +1,17 @@
+{
+  "name": "mg-tool",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev": "pnpm --filter @mg/editor dev",
+    "build": "pnpm --filter @mg/editor build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "test:e2e": "playwright test",
+    "e2e:install": "playwright install chromium webkit"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "typescript": "^7.0.2"
+  }
+}
