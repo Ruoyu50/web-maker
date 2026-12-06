@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { childrenOf, type Element, type Section } from '@mg/schema';
 import { useCurrentSection } from '../../store/selectors';
 import { useUi } from '../../store/uiStore';
@@ -33,16 +33,17 @@ export function LayerTree() {
   const section = useCurrentSection();
   const collapsed = useUi((s) => s.collapsedGroups);
   const selectedIds = useUi((s) => s.selectedIds);
-  const [dragIds, setDragIds] = useState<string[] | null>(null);
+  // A ref, not state: dragstart and drop can both fire before React re-renders.
+  const dragIds = useRef<string[] | null>(null);
   const [drop, setDrop] = useState<DropTarget | null>(null);
   if (!section) return null;
 
   const rows = visibleRows(section, collapsed);
   const selected = new Set(selectedIds);
 
-  const onDrop = () => {
-    if (dragIds && drop) dropInTree(dragIds, drop.id, drop.position);
-    setDragIds(null);
+  const onDrop = (id: string, position: DropPosition) => {
+    if (dragIds.current) dropInTree(dragIds.current, id, position);
+    dragIds.current = null;
     setDrop(null);
   };
 
@@ -63,11 +64,11 @@ export function LayerTree() {
               selected={selected.has(el.id)}
               collapsed={!!collapsed[el.id]}
               drop={drop?.id === el.id ? drop.position : null}
-              onDragStart={() => setDragIds(selected.has(el.id) ? selectedIds : [el.id])}
+              onDragStart={() => (dragIds.current = selected.has(el.id) ? selectedIds : [el.id])}
               onDragOverRow={(position) => setDrop({ id: el.id, position })}
-              onDrop={onDrop}
+              onDrop={(position) => onDrop(el.id, position)}
               onDragEnd={() => {
-                setDragIds(null);
+                dragIds.current = null;
                 setDrop(null);
               }}
             />

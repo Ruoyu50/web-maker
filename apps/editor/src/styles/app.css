@@ -49,6 +49,7 @@ input, select, textarea { font: inherit; color: inherit; }
 }
 .icon-btn:hover:not(:disabled) { background: var(--panel-2); }
 .empty-hint { color: var(--text-dim); padding: 8px 12px; margin: 0; line-height: 1.5; }
+.field-hint { color: var(--text-dim); margin: 0; font-size: 11px; line-height: 1.45; }
 .inline-text { cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inline-text--editing {
   background: var(--bg); border: 1px solid var(--accent); border-radius: 2px; padding: 1px 4px; min-width: 0;
@@ -279,7 +280,12 @@ input, select, textarea { font: inherit; color: inherit; }
   display: grid; grid-template-rows: 1fr 56px; place-items: center;
 }
 .preview__stage { overflow: hidden; }
-.preview__close { position: fixed; top: 12px; right: 12px; }
+.preview__top { position: fixed; top: 12px; right: 12px; display: flex; gap: 8px; align-items: center; }
+.preview__top .segmented { background: var(--panel); }
+.preview__top .segmented button { white-space: nowrap; padding: 0 10px; text-transform: none; }
+/* Explicit height: WebKit resolves a grid item's 100% against the whole grid. */
+.preview__page { width: 100%; height: calc(100vh - 56px); border: 0; background: #111; }
+.preview__hint { margin: 0; color: var(--text-dim); font-size: 12px; }
 .playback { display: flex; align-items: center; gap: 8px; width: min(720px, 100% - 32px); }
 .playback__scrub { flex: 1; accent-color: var(--accent); }
 .playback__time { color: var(--text-dim); font-variant-numeric: tabular-nums; min-width: 92px; text-align: right; }

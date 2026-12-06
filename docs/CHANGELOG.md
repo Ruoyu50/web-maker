@@ -1,5 +1,117 @@
 # Changelog
 
+## M3 — Playback templates
+
+No schema change (still version 2): `section.template` and `templateOptions` existed since M1.
+
+### Engine — `packages/engine/src`
+- **Page runtime** (`page/page.ts`, `createPage(root, project, options)`): plays a whole project
+  as one scrolling page, every section stacked in order, each driven by its template. It uses the
+  window scroll, so the root should be the page body. The editor's page preview and (M4) the
+  exported file both use it.
+  - **Layout** (`page/layout.ts`): auto / click / scrollPinned sections fill the viewport
+    (`100vh`) and scale the stage to fit ("contain"), letterboxed in the section background.
+    scrollTrigger sections flow like a normal page: the stage fits the width and is never
+    upscaled. Sizes are recomputed on every ScrollTrigger refresh (resize).
+  - `horizontal` maps to scrollPinned and `stepper` to click until they get their own templates.
+- **Templates** (`page/templates.ts`):
+  - **auto**: plays once when the section's top crosses 75% of the viewport, so the first
+    section plays on load.
+  - **click**: the first step plays on entering; a click on the section or → plays the next
+    one; ← plays the previous one backwards. Arrow keys go to the click section under the
+    middle of the viewport. While more steps remain, the cursor is a pointer.
+  - **scrollPinned**: ScrollTrigger pins the section for `scrollLength` viewport heights
+    (default 3) and maps the scroll position onto the timeline (`seek`), so scrolling up plays
+    it backwards and a jump lands on the exact frame.
+  - **scrollTrigger**: there is no section timeline. Each element's entrance (with its emphasis)
+    plays once when its resting top crosses 80% of the viewport. Batches stay one staggered
+    group, triggered by their topmost member. Exits don't play.
+- **Click steps** (`timeline/schedule.ts → Schedule.steps`): a stop at the start of every
+  entrance that isn't "with previous", plus one at the start of each last "when next enters"
+  exit (so it waits for its own click instead of leaving 1 s after the last entrance), plus the
+  end. `player.tweenTo(t)` plays to a stop forwards or backwards.
+- **Viewport groups** (`timeline/viewportGroups.ts`): splits a schedule into what plays on
+  the section timeline and what waits for the viewport. Tracks with the "In viewport" trigger
+  now really wait for it in every template, using their own line (default `top 80%`). Their
+  loops start after the group plays. `createPlayer(…, { viewport })` modes: `timeline` (the
+  editor's section preview, everything in order), `viewport`, and `all` (scrollTrigger).
+- **Viewport checks** run once per animation frame while scrolling, from the element's
+  position, not from ScrollTrigger callbacks. A jump past a trigger (fast scroll, `scrollTo`,
+  End key) still plays it, and elements that can never reach their line because the page ends
+  first play once the page is scrolled to the bottom.
+- **Live loops:** `player.setLive(bool)`. Loops run while their section is on screen, even when
+  the timeline is paused, step-driven or scroll-driven, and pause off screen.
+- **Reduced motion** (`player/buildTrack.ts`): with `prefers-reduced-motion: reduce`, or
+  `createPage(…, { reducedMotion: true })`, every entrance and exit becomes a plain linear fade
+  with the same timing, so steps and scroll positions still match. Emphasis and loops don't move.
+- **Fade property:** `fadeProperty: 'filter' | 'opacity'` (`motion/motionState.ts`). The
+  default stays `filter: opacity()`; `opacity` exists only for the performance comparison below.
+- ScrollTrigger is registered inside `createPage`, not on import, so the editor and its tests
+  don't load it.
+
+### Performance check: fading through `filter` vs `opacity`
+`e2e/page/perf.spec.ts` fades 40 elements at once, first while they play by themselves and then
+while a pinned section is scrubbed with fast wheel scrolling. It records frame intervals with
+requestAnimationFrame, takes the median of three runs per mode, and fails if `filter` is more
+than 25% (+2 ms) slower than `opacity`. Typical results on this machine:
+
+| Run (headless) | `filter` mean / p95 (ms) | `opacity` mean / p95 (ms) |
+|---|---|---|
+| WebKit, playing | 16.7 / 29 | 17.1–17.9 / 31–32 |
+| WebKit, scroll scrubbing | 16.7–16.8 / 29–30 | 16.8–17.1 / 29 |
+| Chromium, both | 16.7 / 16.8 | 16.7 / 16.8 |
+
+A one-off run with 150 elements in WebKit (`MG_PERF_COUNT=150`) gave the same picture. `filter`
+is not slower, so fades stay on `filter` and no opacity wrapper was added. The perf tests run as
+their own Playwright projects (`perf-chromium`, then `perf-webkit`) after the functional tests,
+so nothing else competes for the CPU.
+
+### Editor — `apps/editor/src`
+- **Section settings** (Design tab, nothing selected): a one-line description of the chosen
+  template, and **Scroll length** (in screens) for scroll stories.
+- **Preview** now has two modes (`components/Preview`):
+  - **Page** (top bar → Preview): the whole project, scrolled to the current section, in an
+    iframe running `play.html`. That page is the engine without React or editor code, the same
+    runtime M4 exports. Esc closes it, even with focus inside the page.
+  - **This section** (timeline → ▶ Play): the M2 timeline preview with play / pause and a
+    scrubber. Everything plays in order there, including viewport tracks.
+- **`play.html`** (`src/play/main.ts`) is a second Vite entry. It loads a project sent by
+  postMessage, or through `window.__mgLoad(project, options)` in tests, and runs `createPage`.
+  It exposes `window.__mgPage`.
+- **Timeline Alt-drag:** dragging a bar still moves every element chained after it. With Alt
+  held, only that bar moves: the next element's lead track (its whole batch) shifts by the
+  opposite amount (`model/tracks.ts → chainedAfter`). A next element with "At time" timing
+  needs no compensation.
+- **Fixes to M1/M2 behaviour found while testing:**
+  - **Number fields:** focusing one and leaving without typing no longer commits. Before, it
+    turned a preset feel into custom numbers, for example right after "Save feel as preset". The
+    deferred select-on-focus no longer pulls focus back into a field you've left.
+    (`fields/NumberField.tsx`)
+  - **Layer tree:** a quick drop no longer gets lost. The drop position now comes from the drop
+    event, and the dragged ids are kept in a ref, so a dragover and drop in the same frame both
+    count. (`LeftPanel/LayerTree.tsx`, `LayerRow.tsx`)
+
+### Tests
+- Engine (Vitest, 50):
+  - scheduler steps and viewport flags
+  - viewport groups (batches, loops, `all` mode)
+  - player `tweenTo`, viewport groups, live loops, reduced motion and the opacity fade mode
+  - page runtime structure in jsdom (`test/page.test.ts`)
+- Editor (Vitest, 47): Alt-drag compensation through `computeSchedule`; batch neighbours.
+- Playwright: Chromium and WebKit for everything below.
+  - `e2e/page/templates.spec.ts` uses one page that mixes all four templates. It covers:
+    - auto plays on load, and a later section waits
+    - click steps by click, → and ←, including the exit step
+    - scrollPinned pins the section and maps scroll position to time, both ways
+    - fast wheel flicks and instant jumps to the bottom and back leave every section consistent
+    - scrollTrigger plays each element once
+    - reduced motion
+  - `e2e/page/perf.spec.ts`: the performance check above.
+  - `e2e/editor/templates.spec.ts`:
+    - pick a template, then the page preview plays it (click steps)
+    - the preview shows every section and starts at the current one
+    - Alt-drag vs plain drag on the timeline
+
 ## M2 — Engine + animation
 
 ### Schema — `packages/schema/src`
@@ -120,7 +232,6 @@ From M1:
 From M2:
 - **Markers:** canvas markers exist only for slides. Other effects have no on-canvas handle.
 - **Triggers:**
-  - "In viewport" plays with the section timeline until scroll templates arrive (M3).
   - Click and hover tracks play only in Preview and export, not on the editor canvas, and the
     timeline doesn't draw them.
   - Clicking a target other than the element itself (`trigger.targetId`) isn't exposed in the UI.
@@ -130,8 +241,33 @@ From M2:
   - Copy/paste of animation on its own.
   - Editing or renaming saved feel presets; only "Save feel as preset" exists.
   - Single-element trial play on the canvas.
-  - Reduced motion (M3).
 - **Ungroup:** a group's own tracks are lost when it's ungrouped (unchanged from M1).
+
+From M3:
+- **Templates:**
+  - `horizontal` and `stepper` play as scrollPinned and click.
+  - Section transitions (`section.transition`) aren't played yet; sections simply follow each
+    other down the page.
+- **Click to advance:**
+  - Only → and ← step. Space, ↓ and Page Down keep scrolling the page.
+  - There's no step indicator; `templateOptions.showProgress` is unused.
+- **Scroll stories:**
+  - Scrubbing is locked to the scroll position (no smoothing).
+  - The scroll length is in viewport heights only.
+- **scrollTrigger:**
+  - Exits are skipped.
+  - The viewport line (80%) isn't editable in the UI. A viewport track's own `start` is used,
+    but only its viewport part ("80%"); the element part is always its top.
+- **Reduced motion:**
+  - It's read once when the page loads.
+  - The editor has no switch to preview it; use the OS setting, or the `reducedMotion` option.
+- **Preview:** the page preview doesn't update live; close and reopen it after edits.
+- **M4 notes:**
+  - The exported page must contain only the engine and GSAP (`play.html` already proves the
+    runtime builds without React or editor code).
+  - Today that chunk is 249 kB raw / 86 kB gzipped: engine, GSAP, ScrollTrigger, SplitText and
+    the schema package including zod. The export can probably drop zod by validating at export
+    time instead of in the page. To measure in M4.
 
 ## M1 — Foundation
 

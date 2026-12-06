@@ -29,6 +29,13 @@ import { staggerOrder } from './staggerOrder';
  *
  * Loops start when their element has entered (+ offset), or at `offset` for exact timing,
  * and are not part of the section duration.
+ *
+ * Viewport-triggered tracks are placed like section ones (so the timeline and the section
+ * preview show them in order) and flagged `viewport`; the page runtime plays them when their
+ * element scrolls into view (see viewportGroups.ts).
+ *
+ * `steps` are the pauses of the click-to-advance template: the start of every entrance that
+ * isn't "with previous", and of every last "when next enters" exit, plus the end.
  */
 
 /** Seconds an element stays on stage before a "with next in" out-track when it's the last one. */
@@ -45,6 +52,10 @@ export interface ScheduleEntry {
   kind: TrackKind;
   start: number;
   duration: number;
+  /** Index of the timeline item (a track, or a whole batch) this entry belongs to; -1 for loops/triggered. */
+  item: number;
+  /** The track waits for its element to scroll into view. */
+  viewport: boolean;
 }
 
 export interface Span {
@@ -73,12 +84,14 @@ export interface Schedule {
   spans: ElementSpan[];
   /** End of the last section-timeline entry. */
   duration: number;
+  /** Click-to-advance stops, ascending; the last one is `duration`. Empty when duration is 0. */
+  steps: number[];
 }
 
 const SEQUENCE_KINDS: readonly TrackKind[] = ['in', 'emphasis', 'out'];
 const TIMELINE_KINDS = new Set<TrackKind>(['in', 'emphasis', 'out', 'loop']);
 
-/** Viewport triggers play with the section until scroll templates arrive (M3). */
+/** Viewport tracks are placed on the timeline too; the page runtime decides when they play. */
 const onSectionTimeline = (t: Track) => t.trigger.type === 'section' || t.trigger.type === 'viewport';
 const byViewer = (t: Track) => t.trigger.type === 'click' || t.trigger.type === 'hover';
 
@@ -195,6 +208,10 @@ export function computeSchedule(section: Section, feels: FeelSource): Schedule {
   });
   const placed = items.filter((_, i) => !deferred.includes(i));
   const contentEnd = Math.max(0, ...placed.map((it) => it.start + it.duration));
+  const stepStarts: number[] = [];
+  for (const item of placed) {
+    if (item.kind === 'in' && item.timing.mode !== 'withPrevious' && !isViewport(item)) stepStarts.push(item.start);
+  }
   for (const i of deferred) {
     const item = items[i]!;
     const next = items.slice(i + 1).find((it) => it.kind === 'in');
@@ -205,12 +222,17 @@ export function computeSchedule(section: Section, feels: FeelSource): Schedule {
       const ownIns = placed.filter((it) => it.kind === 'in' && it.units.some((u) => owners.has(u.owner.id)));
       const ownInEnd = Math.max(0, ...ownIns.map((it) => it.start + it.duration));
       item.start = Math.max(0, Math.max(contentEnd, ownInEnd + DEFAULT_HOLD) + item.timing.offset);
+      // A last exit waits for its own click instead of following the last entrance.
+      if (!isViewport(item)) stepStarts.push(item.start);
     }
   }
 
   const entries = items
-    .flatMap((item) => item.units.map((u) => entry(u, item.kind, item.start + u.offset)))
+    .flatMap((item, index) =>
+      item.units.map((u) => entry(u, item.kind, item.start + u.offset, index, u.track.trigger.type === 'viewport')),
+    )
     .sort((a, b) => a.start - b.start);
+  const duration = Math.max(0, ...entries.map((e) => e.start + e.duration));
 
   // ---- 3. loops and viewer-triggered tracks ----
   const inEnd = (elementId: string) =>
@@ -240,16 +262,28 @@ export function computeSchedule(section: Section, feels: FeelSource): Schedule {
     loops,
     triggered,
     spans: order.map((id) => spanOf(id, entries, loops)),
-    duration: Math.max(0, ...entries.map((e) => e.start + e.duration)),
+    duration,
+    steps: stepsOf(stepStarts, duration),
   };
+}
+
+function isViewport(item: Item): boolean {
+  return item.units[0]?.track.trigger.type === 'viewport';
+}
+
+function stepsOf(starts: number[], duration: number): number[] {
+  if (duration <= 0) return [];
+  const inside = starts.filter((t) => t > 0.0005 && t < duration - 0.0005).sort((a, b) => a - b);
+  const unique = inside.filter((t, i) => i === 0 || t - inside[i - 1]! > 0.0005);
+  return [...unique, duration];
 }
 
 function itemDuration(units: Unit[]): number {
   return Math.max(0, ...units.map((u) => u.offset + u.duration));
 }
 
-function entry(u: Unit, kind: TrackKind, start: number): ScheduleEntry {
-  return { trackId: u.track.id, elementId: u.owner.id, targetId: u.target.id, kind, start, duration: u.duration };
+function entry(u: Unit, kind: TrackKind, start: number, item = -1, viewport = false): ScheduleEntry {
+  return { trackId: u.track.id, elementId: u.owner.id, targetId: u.target.id, kind, start, duration: u.duration, item, viewport };
 }
 
 function spanOf(elementId: string, entries: ScheduleEntry[], loops: ScheduleEntry[]): ElementSpan {

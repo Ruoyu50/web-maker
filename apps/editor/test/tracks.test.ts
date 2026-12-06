@@ -5,6 +5,7 @@ import { copyElements, pasteElements } from '../src/model/clipboard';
 import {
   addTracks,
   batchIdOf,
+  chainedAfter,
   detachTrack,
   moveInSequence,
   removeTracks,
@@ -181,6 +182,37 @@ describe('timeline edits', () => {
     expect(a.tracks[0]!.timing.offset).toBe(0.2);
     updateTracks(s, [ref!], (t) => void (t.enabled = false));
     expect(a.tracks[0]!.enabled).toBe(false);
+  });
+
+  it('Alt-drag: shifting one bar and compensating the next keeps later bars in place', () => {
+    const els = [rect(0, 0), rect(1, 0), rect(2, 0)];
+    const s = sectionWith(...els);
+    const refs = els.map((e) => addTracks(s, [e.id], 'in', smooth)[0]!);
+    const starts = () => computeSchedule(s, createProject()).entries.map((e) => e.start);
+    const before = starts();
+
+    const chained = chainedAfter(s, [refs[0]!]);
+    expect(chained).toEqual([refs[1]]);
+    shiftTiming(s, [refs[0]!], 0.5);
+    shiftTiming(s, chained, -0.5);
+    expect(starts()).toEqual([before[0]! + 0.5, before[1], before[2]]);
+
+    // Without Alt, everything chained after it follows.
+    shiftTiming(s, [refs[1]!], 0.5);
+    expect(starts()).toEqual([0.5, before[1]! + 0.5, before[2]! + 0.5]);
+  });
+
+  it('Alt-drag: the next element\'s whole batch compensates; "at time" neighbours need nothing', () => {
+    const a = rect(0, 0);
+    const pair = [rect(1, 0), rect(2, 0)];
+    const c = rect(3, 0);
+    const s = sectionWith(a, ...pair, c);
+    const [refA] = addTracks(s, [a.id], 'in', smooth);
+    const batch = addTracks(s, pair.map((e) => e.id), 'in', smooth);
+    expect(chainedAfter(s, [refA!])).toEqual(batch);
+    const [refC] = addTracks(s, [c.id], 'in', smooth);
+    updateTracks(s, [refC!], (t) => void (t.timing = { mode: 'exact', offset: 3 }));
+    expect(chainedAfter(s, batch)).toEqual([]);
   });
 });
 

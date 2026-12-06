@@ -108,8 +108,10 @@ Storage and (M4) `.mgproj` import go through it, so old files keep opening.
 render/     createStageRenderer: section → DOM (geometry, styles, z-order)
 motion/     MotionState per node + writeMotion: the only CSS animation touches
 effects/    effect registry: in/out (offState), text (SplitText), emphasis, loops; param metadata
-timeline/   computeSchedule: tracks → start times (pure; also drives the editor timeline)
-player/     createPlayer: schedule → GSAP master timeline + loops + click/hover timelines
+timeline/   computeSchedule: tracks → start times and click steps (pure; also drives the editor
+            timeline); viewportGroups: what waits for the viewport
+player/     createPlayer: schedule → GSAP master timeline + loops + click/hover + viewport groups
+page/       createPage: the whole project as a scrolling page; playback templates (ScrollTrigger)
 ```
 
 **Rendering and motion are separate.** The renderer owns `left/top/width/height`,
@@ -138,8 +140,25 @@ bars from the same data, so the two can't disagree.
 **Player.** One paused master timeline per section: `play / pause / restart / seek / time /
 isPlaying / destroy`. Elements with an in-track are in their away state at time 0 (GSAP
 `immediateRender`), so seeking anywhere, including backwards, gives the same frame. Loops have
-their own repeating timelines, started and stopped from the master's position. M3 binds the
-master timeline to templates (click to advance, scroll scrub, viewport) and reduced motion.
+their own repeating timelines, started and stopped from the master's position, and kept running
+while the section is on screen (`setLive`). `tweenTo` plays to a click step. Options choose what
+waits for the viewport (`viewport: timeline | viewport | all`), reduced motion (entrances and
+exits become fades with the same timing; emphasis and loops stay still) and the fade property.
+
+**Page runtime.** `createPage(body, project)` stacks every section and binds its player to its
+template:
+
+| Template | Drives the player with |
+|---|---|
+| auto | `play()` once, when the section's top crosses 75% of the viewport |
+| click | `tweenTo(steps[i])`: click or → for the next step, ← for the previous one |
+| scrollPinned | a ScrollTrigger pin for `scrollLength` screens; scroll progress → `seek` |
+| scrollTrigger | no timeline; each viewport group `play()`s once its top crosses 80% |
+
+Starting a section and its viewport groups is a position check run once per frame while
+scrolling, so jumps and fast scrolls can't skip a trigger. ScrollTrigger is used only for
+pinning and scroll progress. The editor's page preview (`play.html` in an iframe) and the
+M4 export run this same code, with no React or editor code on the page.
 
 ## Editor (`apps/editor/src`)
 
@@ -171,7 +190,15 @@ trackCards`). Every card edit goes through `editCard`, which resolves the tracks
 `cardTarget`: the whole batch, or one member plus "detach" when the batch is in "Edit this one"
 mode (`uiStore.batchSingle`). Canvas markers and timeline drags use the same rule
 (`trackTarget`), so all three surfaces behave the same. The canvas never plays animation; Preview
-and the effect-tile hover previews create real `createPlayer` instances.
+and the effect-tile hover previews create real `createPlayer` instances. Dragging a timeline bar
+moves everything chained after it; Alt-drag offsets the next element (`chainedAfter`) so only
+that bar moves.
+
+### Preview
+
+Two modes. **Page** loads `play.html` (a second Vite entry: engine only) in an iframe and sends
+the project by postMessage, so templates use a real window scroll exactly like the export.
+**This section** plays the current section's timeline in place with a scrubber.
 
 ### Storage
 

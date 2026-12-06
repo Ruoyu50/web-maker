@@ -18,6 +18,8 @@ export interface UiState {
   inspectorTab: InspectorTab;
   timelineOpen: boolean;
   previewOpen: boolean;
+  /** page: the whole project with its templates (as exported); section: the current section's timeline. */
+  previewMode: 'page' | 'section';
   editingTextId: string | null;
   collapsedGroups: Record<string, boolean>;
   saveStatus: SaveStatus;
@@ -48,6 +50,7 @@ export const useUi = create<UiState>()((set) => ({
   inspectorTab: 'design',
   timelineOpen: false,
   previewOpen: false,
+  previewMode: 'page',
   editingTextId: null,
   collapsedGroups: {},
   saveStatus: 'idle',

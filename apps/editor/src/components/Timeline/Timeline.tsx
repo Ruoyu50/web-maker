@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { computeSchedule } from '@mg/engine';
-import type { Element, Section, Track } from '@mg/schema';
+import type { Element, Section } from '@mg/schema';
 import { trackPointer } from '../../lib/drag';
+import { chainedAfter, leadTrack } from '../../model/tracks';
 import { useCurrentSection, useProject } from '../../store/selectors';
 import { useDocument } from '../../store/documentStore';
 import { reorderTimeline, shiftTimingLive, trackTarget } from '../../store/trackActions';
@@ -13,7 +14,7 @@ const SNAP = 0.05;
 
 /**
  * Bottom timeline, collapsed by default. Open: one bar per animated element in timeline order
- * (in → hold → out). Drag a bar to change when it starts; drag ⠿ to reorder.
+ * (in → hold → out). Drag a bar to change when it starts (Alt: only that bar); drag ⠿ to reorder.
  */
 export function Timeline() {
   const open = useUi((s) => s.timelineOpen);
@@ -33,7 +34,7 @@ export function Timeline() {
             {schedule && schedule.duration > 0 ? ` · ${schedule.duration.toFixed(2)} s` : ''}
           </span>
         </button>
-        <button className="btn btn--small" onClick={() => set({ previewOpen: true })} disabled={count === 0}>
+        <button className="btn btn--small" onClick={() => set({ previewOpen: true, previewMode: 'section' })} disabled={count === 0}>
           ▶ Play
         </button>
       </div>
@@ -55,20 +56,24 @@ function TimelineBody({ section, schedule }: { section: Section; schedule: NonNu
   const total = Math.max(3, Math.ceil(schedule.duration + 0.5));
   const byId = new Map(section.elements.map((e) => [e.id, e]));
 
-  /** Drag a bar sideways: shift the element's lead track (its first in, emphasis or out). */
+  /**
+   * Drag a bar sideways: shift the element's lead track (its first in, emphasis or out). Later
+   * elements chained "after previous" follow; with Alt held only this bar moves.
+   */
   const onBarDown = (e: React.PointerEvent, el: Element) => {
     const lead = leadTrack(el);
     if (!lead || e.button !== 0) return;
     e.preventDefault();
     useUi.getState().select([el.id]);
     const { refs, detach } = trackTarget(section, el.id, lead);
+    const chained = chainedAfter(section, refs);
     const lane = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
     const startX = e.clientX;
     useDocument.getState().beginGesture();
     trackPointer({
       move(ev) {
         const dt = Math.round((((ev.clientX - startX) / lane.width) * total) / SNAP) * SNAP;
-        shiftTimingLive(refs, dt, detach);
+        shiftTimingLive(refs, dt, detach, ev.altKey ? chained : []);
       },
       up() {
         useDocument.getState().endGesture();
@@ -129,12 +134,4 @@ function TimelineBody({ section, schedule }: { section: Section; schedule: NonNu
       </div>
     </div>
   );
-}
-
-function leadTrack(el: Element): Track | undefined {
-  for (const kind of ['in', 'emphasis', 'out'] as const) {
-    const t = el.tracks.find((x) => x.kind === kind && x.enabled);
-    if (t) return t;
-  }
-  return undefined;
 }

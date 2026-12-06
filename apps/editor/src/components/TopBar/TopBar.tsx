@@ -62,7 +62,7 @@ export function TopBar() {
       <div className="topbar__right">
         <button className="icon-btn" title="Undo (⌘Z)" disabled={!canUndo} onClick={undo} data-testid="undo">↶</button>
         <button className="icon-btn" title="Redo (⇧⌘Z)" disabled={!canRedo} onClick={redo} data-testid="redo">↷</button>
-        <button className="btn" onClick={() => setUi({ previewOpen: true })} data-testid="preview">Preview</button>
+        <button className="btn" onClick={() => setUi({ previewOpen: true, previewMode: 'page' })} data-testid="preview">Preview</button>
         <button className="btn btn--primary" disabled title="Export arrives in M4">Export</button>
       </div>
     </header>

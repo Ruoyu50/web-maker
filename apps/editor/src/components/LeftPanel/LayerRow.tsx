@@ -23,7 +23,7 @@ interface Props {
   drop: DropPosition | null;
   onDragStart(): void;
   onDragOverRow(position: DropPosition): void;
-  onDrop(): void;
+  onDrop(position: DropPosition): void;
   onDragEnd(): void;
 }
 
@@ -36,13 +36,15 @@ export function LayerRow({ el, depth, selected, collapsed, drop, ...dnd }: Props
     else ui.select([el.id]);
   };
 
-  const onDragOver = (e: React.DragEvent<HTMLLIElement>) => {
-    e.preventDefault();
+  const positionOf = (e: React.DragEvent<HTMLLIElement>): DropPosition => {
     const r = e.currentTarget.getBoundingClientRect();
     const t = (e.clientY - r.top) / r.height;
     // Groups accept drops into their middle third.
-    const position: DropPosition = isGroup && t > 0.3 && t < 0.7 ? 'inside' : t < 0.5 ? 'above' : 'below';
-    dnd.onDragOverRow(position);
+    return isGroup && t > 0.3 && t < 0.7 ? 'inside' : t < 0.5 ? 'above' : 'below';
+  };
+  const onDragOver = (e: React.DragEvent<HTMLLIElement>) => {
+    e.preventDefault();
+    dnd.onDragOverRow(positionOf(e));
   };
 
   return (
@@ -63,7 +65,8 @@ export function LayerRow({ el, depth, selected, collapsed, drop, ...dnd }: Props
       onDragOver={onDragOver}
       onDrop={(e) => {
         e.preventDefault();
-        dnd.onDrop();
+        // From the event, not the last dragover: both can arrive before React re-renders.
+        dnd.onDrop(positionOf(e));
       }}
       onDragEnd={dnd.onDragEnd}
     >

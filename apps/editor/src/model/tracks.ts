@@ -168,3 +168,32 @@ export function shiftTiming(section: Section, refs: readonly TrackRef[], dt: num
     t.timing.offset = round2(t.timing.offset + dt);
   });
 }
+
+/** The track that sets when an element's bar starts on the timeline: its first in, emphasis or out. */
+export function leadTrack(el: Element): Track | undefined {
+  for (const kind of ['in', 'emphasis', 'out'] as const) {
+    const t = el.tracks.find((x) => x.kind === kind && x.enabled);
+    if (t) return t;
+  }
+  return undefined;
+}
+
+/**
+ * The tracks chained to `moved` on the timeline: the lead track (with its whole batch) of the
+ * next element in timeline order that isn't moving itself, if it starts "after / with previous".
+ * Alt-dragging a bar shifts these by the opposite amount, so only the dragged bar moves.
+ */
+export function chainedAfter(section: Section, moved: readonly TrackRef[]): TrackRef[] {
+  const order = sequenceOrder(section);
+  const movedTracks = new Set(moved.map((r) => r.trackId));
+  const last = Math.max(...moved.map((r) => order.indexOf(r.elementId)));
+  const map = byId(section);
+  for (const id of order.slice(last + 1)) {
+    const lead = leadTrack(map.get(id)!);
+    if (!lead || movedTracks.has(lead.id)) continue;
+    if (lead.timing.mode !== 'afterPrevious' && lead.timing.mode !== 'withPrevious') return [];
+    const batchId = batchIdOf(lead);
+    return batchId ? refsOf(batchMembers(section, batchId)) : [{ elementId: id, trackId: lead.id }];
+  }
+  return [];
+}

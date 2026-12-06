@@ -52,14 +52,22 @@ export function restFor(keys: readonly MotionKey[]): Partial<MotionState> {
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
+/**
+ * How motion opacity reaches the screen.
+ * - filter (default): `filter: opacity()`, so the element's own `opacity` stays the renderer's.
+ * - opacity: multiplies into the node's `opacity`; only safe while nothing re-renders the node
+ *   during playback (true for the page runtime). Kept for the WebKit performance comparison.
+ */
+export type FadeProperty = 'filter' | 'opacity';
+
 /** CSS for a motion state; empty strings where the value is at rest. */
-export function motionCss(m: MotionState) {
+export function motionCss(m: MotionState, fade: FadeProperty = 'filter') {
   const tx = m.x;
   const ty = m.y + m.lpY;
   const scale = m.scale * m.emScale * m.lpScale;
   const filters: string[] = [];
   if (m.blur > 0.001) filters.push(`blur(${round(m.blur)}px)`);
-  if (m.opacity < 0.999) filters.push(`opacity(${round(Math.max(0, m.opacity))})`);
+  if (fade === 'filter' && m.opacity < 0.999) filters.push(`opacity(${round(Math.max(0, m.opacity))})`);
   const clipped = m.clipT || m.clipR || m.clipB || m.clipL;
   return {
     translate: tx || ty ? `${round(tx)}px ${round(ty)}px` : '',
@@ -81,16 +89,19 @@ export interface MotionTarget {
   reset(): void;
 }
 
-export function createMotionTarget(id: string, node: HTMLElement): MotionTarget {
+export function createMotionTarget(id: string, node: HTMLElement, fade: FadeProperty = 'filter'): MotionTarget {
   const state: MotionState = { ...REST };
+  // The element's own opacity, as rendered; only used when fading through `opacity`.
+  const baseOpacity = node.style.opacity;
   let last = '';
   const target: MotionTarget = {
     id,
     node,
     state,
     write() {
-      const css = motionCss(state);
-      const key = `${css.translate}|${css.scale}|${css.filter}|${css.clipPath}`;
+      const css = motionCss(state, fade);
+      const opacity = fade === 'opacity' && state.opacity < 0.999 ? String(round(Math.max(0, state.opacity) * Number(baseOpacity || 1))) : baseOpacity;
+      const key = `${css.translate}|${css.scale}|${css.filter}|${css.clipPath}|${opacity}`;
       if (key === last) return;
       last = key;
       const s = node.style;
@@ -98,6 +109,7 @@ export function createMotionTarget(id: string, node: HTMLElement): MotionTarget 
       s.setProperty('scale', css.scale);
       s.setProperty('filter', css.filter);
       s.setProperty('clip-path', css.clipPath);
+      if (fade === 'opacity') s.opacity = opacity;
     },
     reset() {
       Object.assign(state, REST);

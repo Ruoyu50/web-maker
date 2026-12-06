@@ -175,3 +175,88 @@ describe('player', () => {
     expect(motionCss({ ...REST })).toEqual({ translate: '', scale: '', filter: '', clipPath: '' });
   });
 });
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const quick = { kind: 'custom' as const, duration: 0.1, ease: 'none', extra: {} };
+
+describe('player: templates support', () => {
+  it('tweenTo plays forwards or backwards to a step and stops there', async () => {
+    const a = add(createRect(), track('in', 'fade', {}, { feel: quick }));
+    const b = add(createRect(), track('in', 'fade', {}, { feel: quick }));
+    const p = play();
+    expect(p.steps).toEqual([0.1, 0.2]);
+    p.tweenTo(0.1);
+    expect(p.isPlaying()).toBe(true);
+    await wait(250);
+    expect(p.time()).toBeCloseTo(0.1);
+    expect(p.isPlaying()).toBe(false);
+    expect([p.motionOf(a.id)!.opacity, p.motionOf(b.id)!.opacity]).toEqual([1, 0]);
+    p.tweenTo(0);
+    await wait(250);
+    expect(p.motionOf(a.id)!.opacity).toBe(0);
+  });
+
+  it('viewport groups wait off the timeline until played, once', async () => {
+    const a = add(createRect(), track('in', 'fade', {}, { feel: quick }));
+    const b = add(createRect(), track('in', 'fade', {}, { feel: quick, trigger: { type: 'viewport', start: 'top 80%' } }));
+    renderer.update(section, { tokens: project.tokens, assets: project.assets });
+    const p = (player = createPlayer(renderer, section, project, { viewport: 'viewport' }));
+    expect(p.duration).toBeCloseTo(0.1);
+    p.seek(p.duration);
+    expect([p.motionOf(a.id)!.opacity, p.motionOf(b.id)!.opacity]).toEqual([1, 0]);
+    expect(p.groups.map((g) => g.elementIds)).toEqual([[b.id]]);
+    p.groups[0]!.play();
+    expect(p.groups[0]!.played()).toBe(true);
+    await wait(250);
+    expect(p.motionOf(b.id)!.opacity).toBe(1);
+  });
+
+  it('loops run while the section is live, even with the timeline paused', async () => {
+    const a = add(createRect(), track('in', 'fade', {}, { feel: quick }), track('loop', 'float', { distance: 10, period: 0.2 }));
+    const p = play();
+    p.seek(p.duration);
+    await wait(60);
+    expect(p.motionOf(a.id)!.lpY).toBe(0);
+    p.setLive(true);
+    await wait(60);
+    const moving = p.motionOf(a.id)!.lpY;
+    expect(moving).toBeLessThan(0);
+    p.setLive(false);
+    await wait(60);
+    expect(p.motionOf(a.id)!.lpY).toBe(moving);
+  });
+
+  it('reduced motion: entrances and exits only fade; emphasis and loops stay still', () => {
+    const a = add(
+      createRect(),
+      track('in', 'slide', { direction: 'left' }),
+      track('emphasis', 'pulse'),
+      track('loop', 'float'),
+      track('out', 'scale', {}, { timing: { mode: 'afterPrevious', offset: 0 } }),
+    );
+    renderer.update(section, { tokens: project.tokens, assets: project.assets });
+    const p = (player = createPlayer(renderer, section, project, { reducedMotion: true }));
+    expect(p.duration).toBe(3); // same timing as the full version
+    expect(p.motionOf(a.id)).toMatchObject({ x: 0, opacity: 0 });
+    p.seek(0.5);
+    expect(p.motionOf(a.id)).toMatchObject({ x: 0, opacity: 0.5 });
+    p.seek(1.5);
+    expect(p.motionOf(a.id)!.emScale).toBe(1);
+    p.seek(2.5);
+    expect(p.motionOf(a.id)).toMatchObject({ scale: 1, opacity: 0.5 });
+  });
+
+  it('fadeProperty "opacity" multiplies into the element opacity instead of using filter', () => {
+    const el = createRect();
+    el.opacity = 0.5;
+    const a = add(el, track('in', 'fade'));
+    renderer.update(section, { tokens: project.tokens, assets: project.assets });
+    const p = (player = createPlayer(renderer, section, project, { fadeProperty: 'opacity' }));
+    p.seek(0.5);
+    const s = renderer.getNode(a.id)!.style;
+    expect([s.filter, s.opacity]).toEqual(['', '0.25']);
+    p.destroy();
+    player = null;
+    expect(s.opacity).toBe('0.5');
+  });
+});

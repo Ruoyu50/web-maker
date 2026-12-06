@@ -13,7 +13,7 @@ import {
   type Track,
   type TrackKind,
 } from '@mg/schema';
-import { DEFAULT_HOLD, computeSchedule, sequenceOrder, staggerOrder } from '../src';
+import { DEFAULT_HOLD, computeSchedule, sequenceOrder, staggerOrder, viewportGroups } from '../src';
 
 // Smooth = 0.8 s. Custom feels make the arithmetic obvious.
 const custom = (duration: number) => ({ kind: 'custom' as const, duration, ease: 'none', extra: {} });
@@ -211,5 +211,73 @@ describe('stagger', () => {
     expect(ids('random', 42)).toEqual(ids('random', 42));
     expect(ids('random', 42).sort()).toEqual(boxes.map((b) => b.id).sort());
     expect(ids('rightToLeft')).toEqual(['400', '300', '200', '100', '0']);
+  });
+});
+
+describe('click-to-advance steps', () => {
+  it('stops at each entrance that is not "with previous", then at the end', () => {
+    rect(0, [track('in')]);
+    rect(0, [track('in')]);
+    rect(0, [track('in', { timing: { mode: 'withPrevious', offset: 0.2 } })]);
+    rect(0, [track('in')]);
+    // 0–1 first, 1–2 second (+ third with it, until 2.2), 2.2–3.2 fourth.
+    expect(sched().steps).toEqual([1, 2.2, 3.2]);
+  });
+
+  it('a last "when next enters" exit waits for its own step; others ride on the next entrance', () => {
+    rect(0, [track('in'), track('out')]);
+    rect(0, [track('in'), track('out')]);
+    // a.out leaves with b.in at 1; b.out is last: after DEFAULT_HOLD, its own step.
+    expect(sched().steps).toEqual([1, 2 + DEFAULT_HOLD, 3 + DEFAULT_HOLD]);
+  });
+
+  it('viewport-triggered tracks are flagged and do not make steps', () => {
+    rect(0, [track('in')]);
+    const b = rect(0, [track('in', { trigger: { type: 'viewport', start: 'top 60%' } })]);
+    const s = sched();
+    expect(s.entries.find((e) => e.elementId === b.id)).toMatchObject({ viewport: true, start: 1 });
+    expect(s.steps).toEqual([2]);
+    expect(computeSchedule({ ...section, elements: [] }, project).steps).toEqual([]);
+  });
+});
+
+describe('viewportGroups', () => {
+  it('"timeline" keeps everything on the section timeline', () => {
+    rect(0, [track('in')]);
+    const s = sched();
+    expect(viewportGroups(section, s, 'timeline')).toEqual({ timeline: s.entries, loops: s.loops, groups: [] });
+  });
+
+  it('"viewport" groups only viewport tracks, rebased, with their element\'s loops', () => {
+    const a = rect(0, [track('in')]);
+    const b = rect(0, [track('in', { trigger: { type: 'viewport', start: 'top 60%' } }), track('loop', { effect: { id: 'float', params: {} } })]);
+    b.y = 500;
+    const split = viewportGroups(section, sched(), 'viewport');
+    expect(split.timeline.map((e) => e.elementId)).toEqual([a.id]);
+    expect(split.loops).toEqual([]);
+    expect(split.groups).toHaveLength(1);
+    expect(split.groups[0]).toMatchObject({ id: b.id, top: 500, viewportLine: '60%', entries: [{ elementId: b.id, start: 0 }] });
+    // The loop starts after b's entrance: 1 s after the group plays.
+    expect(split.groups[0]!.loops[0]).toMatchObject({ kind: 'loop', start: 1 });
+  });
+
+  it('"all" groups every entrance per element, keeps batches together and drops exits', () => {
+    const solo = rect(0, [track('in'), track('out'), track('emphasis', { effect: { id: 'pulse', params: {} } })]);
+    solo.y = 900;
+    const batch = { ...createStagger('batch'), interval: 0.25 };
+    const pair = [rect(0, [track('in', { stagger: batch })]), rect(300, [track('in', { stagger: batch })])];
+    pair[1]!.y = 50;
+    const onlyLoop = rect(0, [track('loop')]);
+    onlyLoop.y = 2000;
+    const split = viewportGroups(section, sched(), 'all');
+    expect(split.timeline).toEqual([]);
+    // Sorted by where they are on the page, top first.
+    expect(split.groups.map((g) => g.elementIds)).toEqual([[pair[0]!.id, pair[1]!.id], [solo.id], [onlyLoop.id]]);
+    const [pairGroup, soloGroup, loopGroup] = split.groups;
+    expect(pairGroup!.top).toBe(0);
+    expect(pairGroup!.entries.map((e) => e.start)).toEqual([0, 0.25]);
+    expect(soloGroup!.entries.map((e) => [e.kind, e.start])).toEqual([['in', 0], ['emphasis', 1]]);
+    expect(soloGroup!.viewportLine).toBe('80%');
+    expect(loopGroup).toMatchObject({ entries: [], loops: [{ start: 0 }] });
   });
 });

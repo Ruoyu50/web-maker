@@ -43,7 +43,7 @@ export function TimelineRow({ element, span, total, selected, dropBefore, onSele
           className="tl-bar"
           style={seg(visibleFrom, end)}
           data-testid="timeline-bar"
-          title="Drag to change when it starts"
+          title="Drag to change when it starts (later elements follow). Alt-drag: move only this one"
           onPointerDown={onBarDown}
         >
           {span.in && <div className="tl-bar__in" style={rel(span.in.start, span.in.end, visibleFrom, end)} />}

@@ -93,10 +93,14 @@ export function reorderTimeline(elementId: string, index: number): void {
   editSection((s) => moveInSequence(s, elementId, index));
 }
 
-/** Shift timing during a timeline drag (call inside a gesture; re-applied from its start). */
-export function shiftTimingLive(refs: readonly TrackRef[], dt: number, detach = false): void {
+/**
+ * Shift timing during a timeline drag (call inside a gesture; re-applied from its start).
+ * `compensate` (Alt-drag) moves by -dt, so the elements chained after this one stay put.
+ */
+export function shiftTimingLive(refs: readonly TrackRef[], dt: number, detach = false, compensate: readonly TrackRef[] = []): void {
   editSectionGesture((s) => {
     shiftTiming(s, refs, dt);
+    shiftTiming(s, compensate, -dt);
     if (detach) refs.forEach((r) => detachTrack(s, r));
   });
 }

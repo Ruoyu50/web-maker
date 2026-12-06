@@ -179,7 +179,7 @@ test('reorders layers with bring-to-front and drag in the tree', async ({ page }
   await page.getByTestId('layer-row').nth(0).dragTo(page.getByTestId('layer-row').nth(1), {
     targetPosition: { x: 40, y: 20 },
   });
-  expect(await layerNames(page)).toEqual(['Ellipse', 'Rectangle']);
+  await expect.poll(() => layerNames(page)).toEqual(['Ellipse', 'Rectangle']);
 });
 
 test('align left with the toolbar', async ({ page }) => {

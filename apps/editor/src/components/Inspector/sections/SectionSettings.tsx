@@ -12,6 +12,13 @@ const TEMPLATES: { value: PlaybackTemplate; label: string }[] = [
   { value: 'scrollTrigger', label: 'Scroll trigger' },
 ];
 
+const TEMPLATE_HINTS: Partial<Record<PlaybackTemplate, string>> = {
+  auto: 'Plays once when the section scrolls into view.',
+  click: 'Each entrance waits for a click or →. ← steps back.',
+  scrollPinned: 'The section stays on screen while the visitor scrolls; scrolling moves the timeline forwards and back.',
+  scrollTrigger: 'Scrolls like a normal page. Each element plays its entrance once as it comes into view; exits are skipped.',
+};
+
 const SIZES = [
   { value: '1920x1080', label: '16:9 · 1920 × 1080' },
   { value: '1440x1080', label: '4:3 · 1440 × 1080' },
@@ -46,6 +53,22 @@ export function SectionSettings() {
           })
         }
       />
+      <p className="field-hint" data-testid="template-hint">{TEMPLATE_HINTS[section.template]}</p>
+      {section.template === 'scrollPinned' && (
+        <NumberField
+          label="Scroll length"
+          value={section.templateOptions.scrollLength}
+          min={0.5}
+          step={0.5}
+          suffix="screens"
+          testId="field-scroll-length"
+          onChange={(update, live) =>
+            updateSection(section.id, (s) => {
+              s.templateOptions.scrollLength = Math.max(0.5, Math.round(update(s.templateOptions.scrollLength) * 10) / 10);
+            }, live)
+          }
+        />
+      )}
       <SelectField
         label="Stage"
         value={sizeKey}
@@ -71,7 +94,6 @@ export function SectionSettings() {
           }, live)
         }
       />
-      <p className="empty-hint">Playback templates take effect in the preview from M3.</p>
     </div>
   );
 }

@@ -32,6 +32,8 @@ export function NumberField({ label, value, onChange, step = 1, min, max, scale 
     if (draft === null) return;
     const n = Number(draft.replace(',', '.'));
     setDraft(null);
+    // Leaving the field without typing changes nothing (e.g. doesn't turn a preset feel custom).
+    if (draft === shown) return;
     if (draft.trim() !== '' && Number.isFinite(n)) onChange(() => clamp(n / scale, min, max), false);
   };
 
@@ -68,7 +70,9 @@ export function NumberField({ label, value, onChange, step = 1, min, max, scale 
         placeholder={value === MIXED ? 'Mixed' : undefined}
         onFocus={(e) => {
           setDraft(shown);
-          requestAnimationFrame(() => e.target.select());
+          const input = e.target;
+          // select() focuses in Chromium: only if the field still has focus a frame later.
+          requestAnimationFrame(() => input === document.activeElement && input.select());
         }}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
