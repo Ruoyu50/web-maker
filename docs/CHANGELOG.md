@@ -1,5 +1,93 @@
 # Changelog
 
+## S1 — Scrolling page canvas
+
+New direction: one tool for building a simple scroll-driven page. The canvas is the page, and
+Tab switches between Edit and Preview on that same canvas. The general slide/timeline editor
+of M1–M3 is gone from the UI and from the code (git history keeps it).
+
+### Removed
+- **From the UI and the code:** tracks, In/Out/Emphasis/Loop, the effect library, triggers,
+  timing, the bottom timeline, the play/scrubber preview overlay, playback templates, the hand
+  tool, zoom/pan, the layer tree, groups, lock/hide, align/distribute, design tokens.
+- **Engine modules:** `player/`, `timeline/`, `effects/`, `motion/`, `page/` (templates).
+- **Editor files:** `play.html` and the second Vite entry.
+- **Tests:** the e2e suites for all of the above.
+
+### Schema — `packages/schema/src`
+A new, smaller document, version 1.
+- **Page:** the project holds `palette` (swatches), `type` (one font family plus H1, H2 and Body
+  sizes), `sections` and `assets`.
+- **Section:** `name`, `height` in screens (0.5–10), `background`, `elements`.
+- **Elements:** `rect` (fill, corner radius), `ellipse` (shown as "Circle"), `text` (text, role
+  h1/h2/body, color, align; its height follows the text) and `image` (fit, corner radius, alt).
+  Geometry is in design pixels relative to the section.
+- **Design frame:** one screen is `PAGE_WIDTH × SCREEN_HEIGHT` = 1440 × 900 design px.
+- **Storage:** projects are stored in a new IndexedDB database, `mg-scroll`. Projects from the
+  old prototype (`mg-tool`, schema v2) are not opened.
+
+### Engine — `packages/engine/src/render`
+- **`createPageView(host)`** renders the whole project as one tall page: sections stacked in
+  order, nodes reused by id. The editor canvas (Edit and Preview) and the S3 export use it.
+- **Layout:** one screen is exactly one viewport height, so every section height is a whole
+  multiple of the viewport. Each section's stage is scaled to fit one screen (contain) and
+  centered, and the section's background fills the full width. `setViewport(w, h)` sets the
+  `--mg-vh` and `--mg-s` CSS variables.
+
+### Editor — `apps/editor/src`
+- **Canvas = page:** a vertical scroller holding the engine's page. The wheel scrolls it; there's
+  no zoom.
+- **Elements:**
+  - Draw with R / O / T, or add images with the image button, drop or paste.
+  - Move, resize, rotate, multi-select with Shift or a marquee, ⌘D duplicate, ⌫ delete,
+    ⌘C/⌘X/⌘V, arrow-key nudge, ⌘[ / ⌘] stacking.
+  - Double-click text to edit it in place.
+  - Dropping an element on another section moves it into that section.
+- **Snapping:** while moving and resizing, edges and centers snap to the section's edges, its
+  center, every screen line inside a tall section, and other elements' edges and centers.
+  Pink guides show the match; hold ⌘/Ctrl to turn snapping off.
+- **Sections:**
+  - Each section has a label chip in its top-left corner. Clicking the chip (or empty space in
+    the section) selects it.
+  - The section panel sets name, height in screens and background, and has move up/down,
+    "Add below" and Delete. **+ Section** in the top bar adds one after the current section.
+- **Floating panel:** sits beside the selected element (or at the right of a selected section),
+  stays inside the canvas, and hides while you drag. Element fields: fill or color from the
+  palette (or a custom color); corner radius; text style H1/H2/Body; align; image fit; opacity.
+- **Page panel** (top bar → Page): font family, the three type sizes and the palette.
+- **Edit / Preview:**
+  - Tab (when not typing), the Preview button or the floating Edit button switch modes;
+    Esc also returns to Edit.
+  - Preview hides all editing UI, including the top bar, and the page fills the window.
+  - The scroll position is kept both ways. It's stored in screens and every height is a
+    multiple of the screen, so it survives the canvas changing size.
+- **Undo:** `documentStore.amend()` records measured text heights without adding an undo step.
+
+### Tests
+- **Vitest:**
+  - Schema: 12 (defaults, validation, migrations).
+  - Engine: 5 (layout, page rendering and patching).
+  - Editor: 25 (history including amend, storage, geometry, resize, z-order, section transfer,
+    snapping).
+- **Playwright, Chromium + WebKit (`e2e/page-editor.spec.ts`):** 6 tests × 2 browsers:
+  - drawing and text with undo/redo;
+  - snapping to the page center and to another element;
+  - section height, background, order and delete;
+  - dropping an element into another section;
+  - Tab and the Edit button keep the scroll position both ways;
+  - marquee, duplicate and delete.
+
+### Known gaps
+- **Small screens:** the stage is "contain"-scaled to one 1440 × 900 screen. On viewports
+  narrower or taller than 16:10 the design gets letterboxed, and phones get a small page.
+  There is no responsive layout.
+- **Dragging:** the page doesn't auto-scroll when you drag near the top or bottom edge, and
+  scrolling with the wheel mid-drag doesn't move the element until the pointer moves.
+- **Undo for new text:** creating a text box and typing into it are two undo steps.
+- **Not built:** projects list, align buttons, "paste in place".
+
+The M1–M3 entries below describe the earlier slide/timeline prototype.
+
 ## M3 — Playback templates
 
 No schema change (still version 2): `section.template` and `templateOptions` existed since M1.
@@ -217,7 +305,7 @@ so nothing else competes for the CPU.
   - Preview playback and seek.
   - Enable, delete and undo.
 
-## Known gaps
+## Known gaps (M1–M3 prototype, superseded by S1)
 
 From M1:
 - **Clipboard:** it is in-memory only, so copying between browser tabs doesn't work. The OS

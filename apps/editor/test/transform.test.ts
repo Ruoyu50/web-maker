@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { aabb, corners, normalizeAngle } from '../src/model/geometry';
-import { normalizeGroups } from '../src/model/sectionOps';
-import { moveElements, resizeBox, rotateElements, scaleElements, setElementGeometry } from '../src/model/transform';
-import { grouped, rect, sectionWith } from './helpers';
+import { reorderZ, transferElements } from '../src/model/sectionOps';
+import { snapBox, snapTargets, snapValue } from '../src/model/snap';
+import { moveElements, resizeBox, rotateElements, scaleElements } from '../src/model/transform';
+import { names, rect, sectionWith } from './helpers';
 
 const close = (a: number, b: number) => expect(a).toBeCloseTo(b, 6);
 
@@ -55,15 +56,12 @@ describe('resizeBox', () => {
 });
 
 describe('element transforms', () => {
-  it('moving a group moves its descendants and keeps the group box in sync', () => {
+  it('moves the selected elements', () => {
     const a = rect(0, 0);
     const b = rect(200, 0);
     const s = sectionWith(a, b);
-    const g = grouped(s, [a, b]);
-    normalizeGroups(s);
-    expect(g).toMatchObject({ x: 0, y: 0, width: 300, height: 100 });
-    moveElements(s, [g.id], 10, 5);
-    expect([a.x, b.x, g.x, g.y]).toEqual([10, 210, 10, 5]);
+    moveElements(s, [a.id], 10, 5);
+    expect([a.x, a.y, b.x]).toEqual([10, 5, 200]);
   });
 
   it('scales a multi-selection from its bounds', () => {
@@ -83,15 +81,54 @@ describe('element transforms', () => {
     expect(a.rotation).toBe(90);
   });
 
-  it('inspector geometry on a group transforms children', () => {
-    const a = rect(0, 0, 100, 100);
-    const b = rect(100, 0, 100, 100);
-    const s = sectionWith(a, b);
-    const g = grouped(s, [a, b]);
-    normalizeGroups(s);
-    setElementGeometry(s, g.id, 'width', 400);
-    expect([a.width, b.x, g.width]).toEqual([200, 200, 400]);
-    setElementGeometry(s, g.id, 'x', 50);
-    expect([a.x, g.x]).toEqual([50, 50]);
+});
+
+describe('section operations', () => {
+  it('changes z-order keeping relative order', () => {
+    const [a, b, c] = [rect(0, 0, 1, 1, 'a'), rect(0, 0, 1, 1, 'b'), rect(0, 0, 1, 1, 'c')];
+    const s = sectionWith(a!, b!, c!);
+    reorderZ(s, [a!.id], 'forward');
+    expect(names(s)).toEqual(['b', 'a', 'c']);
+    reorderZ(s, [a!.id, b!.id], 'front');
+    expect(names(s)).toEqual(['c', 'b', 'a']);
+    reorderZ(s, [a!.id], 'back');
+    expect(names(s)).toEqual(['a', 'c', 'b']);
+  });
+
+  it('moves elements into another section, shifting y', () => {
+    const a = rect(10, 950);
+    const from = sectionWith(a, rect(0, 0));
+    const to = sectionWith();
+    transferElements(from, to, [a.id], -900);
+    expect(from.elements).toHaveLength(1);
+    expect(to.elements[0]).toMatchObject({ id: a.id, x: 10, y: 50 });
+  });
+});
+
+describe('snapping', () => {
+  it('snaps a moving box to the section center and other elements', () => {
+    const other = rect(1000, 300, 100, 100);
+    const s = sectionWith(other);
+    const targets = snapTargets(s, []);
+    // Box centered 3 px left of the page center → snaps right by 3.
+    const r = snapBox({ x: 617, y: 50, width: 200, height: 10 }, targets, 6);
+    expect(r.dx).toBe(3);
+    expect(r.xs).toContain(720);
+    // Top edge 4 px below the other element's top → snaps up.
+    expect(snapBox({ x: 0, y: 304, width: 10, height: 10 }, targets, 6).dy).toBe(-4);
+  });
+
+  it('does not snap beyond the threshold and ignores excluded elements', () => {
+    const a = rect(500, 500, 100, 100);
+    const s = sectionWith(a);
+    const r = snapBox({ x: 503, y: 503, width: 100, height: 100 }, snapTargets(s, [a.id]), 2);
+    expect([r.dx, r.dy]).toEqual([0, 0]);
+  });
+
+  it('offers screen lines inside tall sections', () => {
+    const s = sectionWith();
+    s.height = 2;
+    expect(snapTargets(s, []).ys).toEqual(expect.arrayContaining([0, 450, 900, 1350, 1800]));
+    expect(snapValue(896, snapTargets(s, []).ys, 6).value).toBe(900);
   });
 });

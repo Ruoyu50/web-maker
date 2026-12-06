@@ -1,37 +1,36 @@
 import { z } from 'zod';
-import { IdSchema } from './common';
-import { FeelPresetSchema } from './feel';
+import { ColorSchema, IdSchema } from './common';
 import { SectionSchema } from './section';
 import { checkProjectIntegrity } from './integrity';
 
 /** Bump when the stored shape changes, and add a migration in migrate.ts. */
-export const PROJECT_VERSION = 2;
+export const PROJECT_VERSION = 1;
 
-export const ColorTokenSchema = z.object({
-  id: IdSchema,
-  name: z.string().min(1),
-  value: z.string().min(1),
+export const TypeRoleSchema = z.object({
+  /** Design pixels. */
+  size: z.number().positive(),
+  weight: z.number().int().min(100).max(900),
+  /** Multiplier of size. */
+  lineHeight: z.number().positive(),
+  /** Em. */
+  letterSpacing: z.number(),
 });
-export const FontTokenSchema = z.object({
-  id: IdSchema,
-  name: z.string().min(1),
+export type TypeRole = z.infer<typeof TypeRoleSchema>;
+
+/** One font family, two headline sizes and a body size. */
+export const TypeScaleSchema = z.object({
+  /** CSS font-family list. */
   family: z.string().min(1),
-  /** CSS fallback stack appended after the family. */
-  fallback: z.string(),
+  h1: TypeRoleSchema,
+  h2: TypeRoleSchema,
+  body: TypeRoleSchema,
 });
-export const TokensSchema = z.object({
-  colors: z.array(ColorTokenSchema),
-  fonts: z.array(FontTokenSchema),
-});
-export type ColorToken = z.infer<typeof ColorTokenSchema>;
-export type FontToken = z.infer<typeof FontTokenSchema>;
-export type Tokens = z.infer<typeof TokensSchema>;
+export type TypeScale = z.infer<typeof TypeScaleSchema>;
 
-/** Binary media, stored inline as a data URL so the project and export are self-contained. */
+/** Images, stored inline as data URLs so the project and the export are self-contained. */
 export const AssetSchema = z.object({
   id: IdSchema,
   name: z.string(),
-  kind: z.enum(['image', 'svg', 'video']),
   mime: z.string().min(1),
   dataUrl: z.string().startsWith('data:'),
   width: z.number().nonnegative(),
@@ -44,10 +43,10 @@ const ProjectShape = z.object({
   version: z.literal(PROJECT_VERSION),
   id: IdSchema,
   name: z.string(),
-  tokens: TokensSchema,
-  feels: z.array(FeelPresetSchema).min(1),
-  /** Feel used by newly added tracks. */
-  defaultFeelId: IdSchema,
+  /** Swatches offered by every color field. */
+  palette: z.array(ColorSchema),
+  type: TypeScaleSchema,
+  /** Top to bottom. */
   sections: z.array(SectionSchema).min(1),
   assets: z.array(AssetSchema),
   createdAt: z.number(),

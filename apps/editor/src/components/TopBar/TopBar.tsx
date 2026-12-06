@@ -1,25 +1,27 @@
 import { useDocument } from '../../store/documentStore';
 import { useUi, type Tool } from '../../store/uiStore';
-import { redo, undo } from '../../store/actions';
+import { addSection, redo, undo } from '../../store/actions';
 import { openImagePicker } from '../../lib/imagePicker';
 import { InlineText } from '../common/InlineText';
+import { scrollToSection, setMode } from '../Canvas/canvasGeom';
+import { PagePanel } from '../Panel/PagePanel';
 
 const TOOLS: { tool: Tool; label: string; key: string }[] = [
-  { tool: 'move', label: 'Move', key: 'V' },
+  { tool: 'move', label: 'Select', key: 'V' },
   { tool: 'rect', label: 'Rectangle', key: 'R' },
-  { tool: 'ellipse', label: 'Ellipse', key: 'O' },
+  { tool: 'ellipse', label: 'Circle', key: 'O' },
   { tool: 'text', label: 'Text', key: 'T' },
-  { tool: 'hand', label: 'Hand', key: 'H' },
 ];
 
 const SAVE_LABEL = { idle: '', saving: 'Saving…', saved: 'Saved', error: 'Save failed' } as const;
 
 export function TopBar() {
-  const name = useDocument((s) => s.project?.name ?? '');
+  const project = useDocument((s) => s.project);
   const canUndo = useDocument((s) => s.past.length > 0);
   const canRedo = useDocument((s) => s.future.length > 0);
   const tool = useUi((s) => s.tool);
   const saveStatus = useUi((s) => s.saveStatus);
+  const pagePanelOpen = useUi((s) => s.pagePanelOpen);
   const setUi = useUi((s) => s.set);
 
   return (
@@ -28,13 +30,9 @@ export function TopBar() {
         <span className="topbar__logo">MG</span>
         <InlineText
           className="topbar__name"
-          value={name}
+          value={project?.name ?? ''}
           testId="project-name"
-          onCommit={(v) =>
-            useDocument.getState().commit((p) => {
-              p.name = v;
-            })
-          }
+          onCommit={(v) => useDocument.getState().commit((p) => void (p.name = v))}
         />
         <span className={`topbar__save topbar__save--${saveStatus}`} data-testid="save-status">
           {SAVE_LABEL[saveStatus]}
@@ -47,6 +45,7 @@ export function TopBar() {
             key={t.tool}
             className={`tool ${tool === t.tool ? 'is-active' : ''}`}
             title={`${t.label} (${t.key})`}
+            aria-label={t.label}
             aria-pressed={tool === t.tool}
             data-testid={`tool-${t.tool}`}
             onClick={() => setUi({ tool: t.tool })}
@@ -54,16 +53,35 @@ export function TopBar() {
             <ToolIcon tool={t.tool} />
           </button>
         ))}
-        <button className="tool" title="Image (⇧⌘K)" data-testid="tool-image" onClick={openImagePicker}>
+        <button className="tool" title="Image (⇧⌘K)" aria-label="Image" data-testid="tool-image" onClick={openImagePicker}>
           <ToolIcon tool="image" />
+        </button>
+        <span className="topbar__sep" />
+        <button
+          className="btn"
+          title="Add a section after the current one"
+          data-testid="add-section"
+          onClick={() => {
+            const s = addSection();
+            if (s) requestAnimationFrame(() => scrollToSection(s.id));
+          }}
+        >
+          + Section
         </button>
       </div>
 
       <div className="topbar__right">
-        <button className="icon-btn" title="Undo (⌘Z)" disabled={!canUndo} onClick={undo} data-testid="undo">↶</button>
-        <button className="icon-btn" title="Redo (⇧⌘Z)" disabled={!canRedo} onClick={redo} data-testid="redo">↷</button>
-        <button className="btn" onClick={() => setUi({ previewOpen: true, previewMode: 'page' })} data-testid="preview">Preview</button>
-        <button className="btn btn--primary" disabled title="Export arrives in M4">Export</button>
+        <button className="icon-btn" title="Undo (⌘Z)" aria-label="Undo" disabled={!canUndo} onClick={undo} data-testid="undo">↶</button>
+        <button className="icon-btn" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!canRedo} onClick={redo} data-testid="redo">↷</button>
+        <div className="topbar__popover-host">
+          <button className={`btn ${pagePanelOpen ? 'is-active' : ''}`} onClick={() => setUi({ pagePanelOpen: !pagePanelOpen })} data-testid="page-settings">
+            Page
+          </button>
+          {pagePanelOpen && project && <PagePanel project={project} />}
+        </div>
+        <button className="btn btn--primary" onClick={() => setMode('preview')} title="Preview (Tab)" data-testid="toggle-preview">
+          Preview <kbd>Tab</kbd>
+        </button>
       </div>
     </header>
   );
@@ -75,13 +93,11 @@ function ToolIcon({ tool }: { tool: Tool | 'image' }) {
     case 'move':
       return <svg {...common}><path d="M3 2l9 5-4 1-1.5 4z" fill="currentColor" stroke="none" /></svg>;
     case 'rect':
-      return <svg {...common}><rect x="2.5" y="2.5" width="11" height="11" /></svg>;
+      return <svg {...common}><rect x="2.5" y="2.5" width="11" height="11" rx="2.5" /></svg>;
     case 'ellipse':
       return <svg {...common}><circle cx="8" cy="8" r="5.5" /></svg>;
     case 'text':
       return <svg {...common}><path d="M3 3h10M8 3v10" /></svg>;
-    case 'hand':
-      return <svg {...common}><path d="M5 8V4a1 1 0 012 0v3m0-4a1 1 0 012 0v4m0-3a1 1 0 012 0v5c0 3-2 4-4 4s-3-1-4-3L3 9a1 1 0 012-1" /></svg>;
     case 'image':
       return <svg {...common}><rect x="2.5" y="3" width="11" height="10" /><path d="M3 11l3-3 3 3 2-2 2 2" /></svg>;
   }

@@ -1,66 +1,71 @@
 import { create } from 'zustand';
 import type { Rect } from '../model/geometry';
 
-export type Tool = 'move' | 'rect' | 'ellipse' | 'text' | 'hand';
-export type InspectorTab = 'design' | 'animate';
+export type Tool = 'move' | 'rect' | 'ellipse' | 'text';
+export type Mode = 'edit' | 'preview';
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+
+/** Snap guide lines in one section's stage coordinates. */
+export interface Guides {
+  sectionId: string;
+  xs: number[];
+  ys: number[];
+}
+
+/** A live rectangle (marquee or shape being drawn) in one section's stage coordinates. */
+export interface SectionRect {
+  sectionId: string;
+  rect: Rect;
+}
 
 /** Editor state that is NOT part of the document and is not undoable. */
 export interface UiState {
+  mode: Mode;
+  /** The section new elements go into and whose elements are selected. */
   sectionId: string | null;
+  /** The section itself is selected (its settings panel is open). */
+  sectionSelected: boolean;
   selectedIds: string[];
   hoveredId: string | null;
   tool: Tool;
-  zoom: number;
-  panX: number;
-  panY: number;
-  spaceHeld: boolean;
-  inspectorTab: InspectorTab;
-  timelineOpen: boolean;
-  previewOpen: boolean;
-  /** page: the whole project with its templates (as exported); section: the current section's timeline. */
-  previewMode: 'page' | 'section';
   editingTextId: string | null;
-  collapsedGroups: Record<string, boolean>;
+  /** Elements are being dragged: hide the floating panel. */
+  dragging: boolean;
+  pagePanelOpen: boolean;
   saveStatus: SaveStatus;
-  /** Live rubber-band selection, stage coordinates. */
-  marquee: Rect | null;
-  /** Live box while drawing a new shape, stage coordinates. */
-  drawRect: Rect | null;
-  /**
-   * Batches being edited one member at a time: batchId → the member track id.
-   * Absent = "Edit as batch" (the default).
-   */
-  batchSingle: Record<string, string>;
+  marquee: SectionRect | null;
+  drawRect: SectionRect | null;
+  guides: Guides | null;
 
-  select(ids: string[]): void;
+  select(ids: string[], sectionId?: string): void;
   toggleSelect(id: string): void;
   set(partial: Partial<UiState>): void;
 }
 
 export const useUi = create<UiState>()((set) => ({
+  mode: 'edit',
   sectionId: null,
+  sectionSelected: false,
   selectedIds: [],
   hoveredId: null,
   tool: 'move',
-  zoom: 0.5,
-  panX: 0,
-  panY: 0,
-  spaceHeld: false,
-  inspectorTab: 'design',
-  timelineOpen: false,
-  previewOpen: false,
-  previewMode: 'page',
   editingTextId: null,
-  collapsedGroups: {},
+  dragging: false,
+  pagePanelOpen: false,
   saveStatus: 'idle',
   marquee: null,
   drawRect: null,
-  batchSingle: {},
+  guides: null,
 
-  select: (ids) => set({ selectedIds: [...new Set(ids)] }),
+  select: (ids, sectionId) =>
+    set((s) => ({
+      selectedIds: [...new Set(ids)],
+      sectionId: sectionId ?? s.sectionId,
+      sectionSelected: false,
+    })),
   toggleSelect: (id) =>
     set((s) => ({
+      sectionSelected: false,
       selectedIds: s.selectedIds.includes(id) ? s.selectedIds.filter((x) => x !== id) : [...s.selectedIds, id],
     })),
   set: (partial) => set(partial),

@@ -1,0 +1,130 @@
+import { PAGE_WIDTH } from '@mg/schema';
+import { ELEMENT_ID_ATTR, SECTION_ID_ATTR, type PageView } from '@mg/engine';
+import type { Point, Rect } from '../../model/geometry';
+import type { Placement } from '../../store/actions';
+import { useUi, type Mode } from '../../store/uiStore';
+
+/*
+ * Mapping between the screen and the page. The page is rendered by the engine inside a
+ * scroller; each section's stage is scaled by `view.layout.scale`. "Surface" coordinates are
+ * relative to the canvas box (the non-scrolling parent the overlay is drawn in).
+ */
+
+let view: PageView | null = null;
+let scroller: HTMLElement | null = null;
+let surface: HTMLElement | null = null;
+
+export function registerCanvas(v: PageView | null, sc: HTMLElement | null, surf: HTMLElement | null): void {
+  view = v;
+  scroller = sc;
+  surface = surf;
+}
+
+export const getView = () => view;
+export const getScroller = () => scroller;
+
+/** Client position and scale of a section's stage origin. */
+export function stageFrame(sectionId: string): { left: number; top: number; scale: number } | null {
+  const stage = view?.stageNode(sectionId);
+  if (!stage || !view) return null;
+  const r = stage.getBoundingClientRect();
+  return { left: r.left, top: r.top, scale: view.layout.scale };
+}
+
+export function clientToStage(sectionId: string, clientX: number, clientY: number): Point {
+  const f = stageFrame(sectionId);
+  if (!f) return { x: 0, y: 0 };
+  return { x: (clientX - f.left) / f.scale, y: (clientY - f.top) / f.scale };
+}
+
+function surfaceOrigin(): Point {
+  const r = surface?.getBoundingClientRect();
+  return { x: r?.left ?? 0, y: r?.top ?? 0 };
+}
+
+/** A stage rect in surface pixels. */
+export function stageRectToSurface(sectionId: string, rect: Rect): Rect | null {
+  const f = stageFrame(sectionId);
+  if (!f) return null;
+  const o = surfaceOrigin();
+  return {
+    x: f.left - o.x + rect.x * f.scale,
+    y: f.top - o.y + rect.y * f.scale,
+    width: rect.width * f.scale,
+    height: rect.height * f.scale,
+  };
+}
+
+/** A section's visible band (full width) in surface pixels. */
+export function sectionRectOnSurface(sectionId: string): Rect | null {
+  const node = view?.sectionNode(sectionId);
+  if (!node) return null;
+  const r = node.getBoundingClientRect();
+  const o = surfaceOrigin();
+  return { x: r.left - o.x, y: r.top - o.y, width: r.width, height: r.height };
+}
+
+export function surfaceSize(): { width: number; height: number } {
+  return { width: surface?.clientWidth ?? 0, height: surface?.clientHeight ?? 0 };
+}
+
+/** The section band under a client point (by geometry, so dragged elements don't get in the way). */
+export function sectionAt(clientX: number, clientY: number): string | null {
+  if (!view || !scroller) return null;
+  const bounds = scroller.getBoundingClientRect();
+  if (clientX < bounds.left || clientX > bounds.right || clientY < bounds.top || clientY > bounds.bottom) return null;
+  for (const node of view.root.children) {
+    const r = node.getBoundingClientRect();
+    if (clientY >= r.top && clientY < r.bottom) return node.getAttribute(SECTION_ID_ATTR);
+  }
+  return null;
+}
+
+export function elementIdAt(target: EventTarget | null): string | null {
+  const node = target instanceof globalThis.Element ? target.closest(`[${ELEMENT_ID_ATTR}]`) : null;
+  return node?.getAttribute(ELEMENT_ID_ATTR) ?? null;
+}
+
+/** The point at the middle of the viewport, in the section found there. */
+export function visibleCenter(): Placement | null {
+  if (!scroller) return null;
+  const r = scroller.getBoundingClientRect();
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  const sectionId = sectionAt(cx, cy);
+  if (!sectionId) return null;
+  const p = clientToStage(sectionId, cx, cy);
+  return { sectionId, x: Math.min(PAGE_WIDTH, Math.max(0, p.x)), y: Math.max(0, p.y) };
+}
+
+/** Scroll so a section's top is at the top of the viewport. */
+export function scrollToSection(sectionId: string): void {
+  const node = view?.sectionNode(sectionId);
+  if (!node || !scroller) return;
+  scroller.scrollTop += node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+}
+
+/**
+ * Scroll position in screens. Every height on the page is a multiple of the screen,
+ * so this survives the canvas changing size (Edit ↔ Preview).
+ */
+let pendingScreens: number | null = null;
+
+export function setMode(mode: Mode): void {
+  const ui = useUi.getState();
+  if (ui.mode === mode) return;
+  if (scroller && view) pendingScreens = scroller.scrollTop / view.layout.screen;
+  ui.set({ mode, editingTextId: null, hoveredId: null, marquee: null, drawRect: null, guides: null, pagePanelOpen: false });
+}
+
+export const toggleMode = () => setMode(useUi.getState().mode === 'edit' ? 'preview' : 'edit');
+
+/** Called by the canvas once the new size is applied. */
+export function restorePendingScroll(): void {
+  if (pendingScreens === null || !scroller || !view) return;
+  scroller.scrollTop = pendingScreens * view.layout.screen;
+  pendingScreens = null;
+}
+
+/** Snap distance in screen pixels. */
+export const SNAP_PX = 6;

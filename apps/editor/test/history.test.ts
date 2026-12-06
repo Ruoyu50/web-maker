@@ -50,17 +50,37 @@ describe('document history', () => {
 
   it('gesture updates are applied to the starting state, not cumulatively', () => {
     doc().commit((p) => {
-      p.sections[0]!.stage.width = 100;
+      p.sections[0]!.height = 2;
     });
     doc().beginGesture();
     doc().updateGesture((p) => {
-      p.sections[0]!.stage.width += 10;
+      p.sections[0]!.height += 1;
     });
     doc().updateGesture((p) => {
-      p.sections[0]!.stage.width += 10;
+      p.sections[0]!.height += 1;
     });
     doc().endGesture();
-    expect(doc().project!.sections[0]!.stage.width).toBe(110);
+    expect(doc().project!.sections[0]!.height).toBe(3);
+  });
+
+  it('amend corrects derived data without an undo step, also inside a gesture', () => {
+    doc().amend((p) => {
+      p.sections[0]!.height = 4;
+    });
+    expect(doc().past).toHaveLength(0);
+    doc().beginGesture();
+    doc().amend((p) => {
+      p.sections[0]!.background = '#000000';
+    });
+    doc().updateGesture((p) => {
+      p.name = 'g';
+    });
+    // The gesture's re-applied recipe keeps the amended value.
+    expect(doc().project!.sections[0]!.background).toBe('#000000');
+    doc().endGesture();
+    doc().undo();
+    expect(doc().project!.name).toBe('start');
+    expect(doc().project!.sections[0]!.background).toBe('#000000');
   });
 
   it('cancelGesture restores the starting state', () => {

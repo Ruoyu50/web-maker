@@ -6,16 +6,7 @@ type RawProject = Record<string, unknown>;
 export type Migration = (raw: RawProject) => RawProject;
 
 /** Registry: key N migrates version N → N + 1. */
-export const migrations: Readonly<Record<number, Migration>> = {
-  /** v2 (M2): sections get a timeline `sequence`; empty = document order. */
-  1: (raw) => ({
-    ...raw,
-    version: 2,
-    sections: Array.isArray(raw.sections)
-      ? raw.sections.map((s: Record<string, unknown>) => ({ sequence: [], ...s }))
-      : raw.sections,
-  }),
-};
+export const migrations: Readonly<Record<number, Migration>> = {};
 
 export class ProjectFormatError extends Error {
   override name = 'ProjectFormatError';

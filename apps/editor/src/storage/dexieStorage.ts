@@ -19,7 +19,8 @@ class MgDatabase extends Dexie {
   }
 }
 
-export function createDexieStorage(dbName = 'mg-tool'): ProjectStorage {
+/** `mg-scroll`: the scroll-page format. Projects from the earlier slide prototype (`mg-tool`) are not read. */
+export function createDexieStorage(dbName = 'mg-scroll'): ProjectStorage {
   const db = new MgDatabase(dbName);
   return {
     async list(): Promise<ProjectSummary[]> {

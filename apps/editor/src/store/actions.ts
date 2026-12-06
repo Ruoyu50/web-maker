@@ -1,24 +1,20 @@
 import {
-  childrenOf,
   createEllipse,
   createImage,
   createRect,
   createSection,
   createText,
-  isEffectivelyHidden,
-  isEffectivelyLocked,
-  topmostIds,
+  PAGE_WIDTH,
+  SCREEN_HEIGHT,
   type Asset,
   type Element,
   type Project,
   type Section,
 } from '@mg/schema';
 import type { Draft } from 'immer';
-import { alignElements, distributeElements, type AlignOp } from '../model/align';
 import { copyElements, pasteElements, type ClipboardPayload } from '../model/clipboard';
 import type { Rect } from '../model/geometry';
-import { byId, deleteElements, findSection } from '../model/sectionOps';
-import { groupElements, moveInTree, reorderZ, ungroupElements, type DropPosition, type ZOrderOp } from '../model/structure';
+import { deleteElements, findSection, reorderZ, transferElements, type ZOrderOp } from '../model/sectionOps';
 import { moveElements } from '../model/transform';
 import { useDocument } from './documentStore';
 import { currentSection } from './selectors';
@@ -31,6 +27,13 @@ import { useUi } from './uiStore';
 
 const PASTE_OFFSET = 20;
 let clipboard: ClipboardPayload | null = null;
+
+/** Where to put new things: a section and a point in its stage. */
+export interface Placement {
+  sectionId: string;
+  x: number;
+  y: number;
+}
 
 function ctx() {
   const project = useDocument.getState().project;
@@ -55,93 +58,91 @@ export function editSectionGesture(fn: (section: Draft<Section>) => void): void 
 
 // ---------- selection ----------
 
-/** Selectable siblings in the selection's scope (the parent of the current selection). */
 export function selectAll(): void {
-  const { section, selected } = ctx();
-  if (!section) return;
-  const first = section.elements.find((e) => e.id === selected[0]);
-  const scope = first?.parentId ?? null;
-  const ids = childrenOf(section, scope)
-    .filter((e) => !isEffectivelyLocked(section, e) && !isEffectivelyHidden(section, e))
-    .map((e) => e.id);
-  useUi.getState().select(ids);
+  const { section } = ctx();
+  if (section) useUi.getState().select(section.elements.map((e) => e.id));
 }
 
-export function selectParent(): void {
-  const { section, selected } = ctx();
-  if (!section) return;
-  const map = byId(section);
-  const parents = [...new Set(selected.map((id) => map.get(id)?.parentId).filter((p): p is string => !!p))];
-  useUi.getState().select(parents);
+export function selectSection(id: string): void {
+  useUi.getState().set({ sectionId: id, sectionSelected: true, selectedIds: [], editingTextId: null });
 }
 
-export function selectChildren(): void {
-  const { section, selected } = ctx();
-  if (!section) return;
-  const kids = selected.flatMap((id) => childrenOf(section, id).map((c) => c.id));
-  if (kids.length) useUi.getState().select(kids);
+export function clearSelection(): void {
+  useUi.getState().set({ selectedIds: [], sectionSelected: false, editingTextId: null });
 }
 
 // ---------- create ----------
 
 export type ShapeKind = 'rect' | 'ellipse' | 'text';
 
-export function addElement(kind: ShapeKind, rect?: Rect): Element | null {
-  const { section } = ctx();
-  if (!section) return null;
-  const size = kind === 'text' ? { width: 400, height: 80 } : { width: 200, height: 200 };
-  const r = rect ?? {
-    x: (section.stage.width - size.width) / 2,
-    y: (section.stage.height - size.height) / 2,
-    ...size,
-  };
-  const factory = { rect: createRect, ellipse: createEllipse, text: createText }[kind];
-  const el = factory({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
-  editSection((s) => {
-    s.elements.push(el);
+const DEFAULT_SIZE: Record<ShapeKind, { width: number; height: number }> = {
+  rect: { width: 240, height: 240 },
+  ellipse: { width: 200, height: 200 },
+  text: { width: 560, height: 80 },
+};
+
+/** Add a shape to a section; without a rect it is centered on the first screen. */
+export function addElement(kind: ShapeKind, sectionId?: string, rect?: Rect): Element | null {
+  const { project, section } = ctx();
+  const target = project?.sections.find((s) => s.id === sectionId) ?? section;
+  if (!target) return null;
+  const size = DEFAULT_SIZE[kind];
+  const r = rect ?? { x: (PAGE_WIDTH - size.width) / 2, y: (SCREEN_HEIGHT - size.height) / 2, ...size };
+  const box = { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
+  const el = kind === 'rect' ? createRect(box) : kind === 'ellipse' ? createEllipse(box) : createText(box);
+  useDocument.getState().commit((p) => {
+    findSection(p, target.id).elements.push(el);
   });
-  useUi.getState().set({ selectedIds: [el.id], tool: 'move' });
+  useUi.getState().set({ sectionId: target.id, selectedIds: [el.id], sectionSelected: false, tool: 'move' });
   return el;
 }
 
-/** Add image elements for already-compressed assets, centered at `at` (stage coords). */
-export function addImages(assets: Asset[], at?: { x: number; y: number }): void {
+/** Add image elements for already-compressed assets, centered at `at`. */
+export function addImages(assets: Asset[], at?: Placement): void {
   const { section } = ctx();
-  if (!section || assets.length === 0) return;
-  const created: Element[] = [];
-  assets.forEach((asset, i) => {
-    // Fit large images to 60% of the stage.
-    const scale = Math.min(1, (section.stage.width * 0.6) / asset.width, (section.stage.height * 0.6) / asset.height);
+  const sectionId = at?.sectionId ?? section?.id;
+  if (!sectionId || assets.length === 0) return;
+  const created = assets.map((asset, i) => {
+    // Fit large images to 60% of a screen.
+    const scale = Math.min(1, (PAGE_WIDTH * 0.6) / asset.width, (SCREEN_HEIGHT * 0.6) / asset.height);
     const width = Math.round(asset.width * scale);
     const height = Math.round(asset.height * scale);
-    const cx = at?.x ?? section.stage.width / 2;
-    const cy = at?.y ?? section.stage.height / 2;
-    created.push(createImage(asset, { x: Math.round(cx - width / 2) + i * PASTE_OFFSET, y: Math.round(cy - height / 2) + i * PASTE_OFFSET, width, height }));
+    const cx = at?.x ?? PAGE_WIDTH / 2;
+    const cy = at?.y ?? SCREEN_HEIGHT / 2;
+    return createImage(asset, {
+      x: Math.round(cx - width / 2) + i * PASTE_OFFSET,
+      y: Math.round(cy - height / 2) + i * PASTE_OFFSET,
+      width,
+      height,
+    });
   });
   useDocument.getState().commit((p) => {
     p.assets.push(...assets);
-    findSection(p, section.id).elements.push(...created);
+    findSection(p, sectionId).elements.push(...created);
   });
-  useUi.getState().set({ selectedIds: created.map((e) => e.id), tool: 'move' });
+  useUi.getState().select(
+    created.map((e) => e.id),
+    sectionId,
+  );
+  useUi.getState().set({ tool: 'move' });
 }
 
 // ---------- edit selection ----------
 
 export function deleteSelection(): void {
-  const { selected } = ctx();
-  if (selected.length === 0) return;
+  const { selected, section, project } = ctx();
+  const ui = useUi.getState();
+  if (selected.length === 0) {
+    if (ui.sectionSelected && section && project && project.sections.length > 1) deleteSection(section.id);
+    return;
+  }
   editSection((s) => deleteElements(s, selected));
   useUi.getState().select([]);
 }
 
 export function nudge(dx: number, dy: number): void {
-  const { section, selected } = ctx();
-  if (!section || selected.length === 0) return;
-  const movable = selected.filter((id) => {
-    const el = section.elements.find((e) => e.id === id);
-    return el && !isEffectivelyLocked(section, el);
-  });
-  editSection((s) => moveElements(s, movable, dx, dy));
+  const { selected } = ctx();
+  if (selected.length) editSection((s) => moveElements(s, selected, dx, dy));
 }
 
 export function copySelection(): void {
@@ -158,11 +159,11 @@ export function cutSelection(): void {
 export function paste(payload: ClipboardPayload | null = clipboard, offset = PASTE_OFFSET): void {
   const { section } = ctx();
   if (!section || !payload) return;
-  let roots: string[] = [];
+  let ids: string[] = [];
   useDocument.getState().commit((p) => {
-    roots = pasteElements(p, findSection(p, section.id), payload, { dx: offset, dy: offset });
+    ids = pasteElements(p, findSection(p, section.id), payload, { dx: offset, dy: offset });
   });
-  useUi.getState().select(roots);
+  useUi.getState().select(ids);
   // Paste again cascades further.
   if (payload === clipboard) {
     clipboard = { ...payload, elements: payload.elements.map((e) => ({ ...e, x: e.x + offset, y: e.y + offset })) };
@@ -172,43 +173,7 @@ export function paste(payload: ClipboardPayload | null = clipboard, offset = PAS
 export function duplicateSelection(): void {
   const { project, section, selected } = ctx();
   if (!project || !section) return;
-  const payload = copyElements(project, section, selected);
-  paste(payload);
-}
-
-export function groupSelection(): void {
-  const { selected } = ctx();
-  if (selected.length === 0) return;
-  let groupId: string | null = null;
-  editSection((s) => {
-    groupId = groupElements(s, selected);
-  });
-  if (groupId) useUi.getState().select([groupId]);
-}
-
-export function ungroupSelection(): void {
-  const { section, selected } = ctx();
-  if (!section) return;
-  if (!selected.some((id) => section.elements.find((e) => e.id === id)?.type === 'group')) return;
-  let released: string[] = [];
-  editSection((s) => {
-    released = ungroupElements(s, selected);
-  });
-  const keep = selected.filter((id) => section.elements.find((e) => e.id === id)?.type !== 'group');
-  useUi.getState().select([...keep, ...released]);
-}
-
-/** Toggle lock/hide: if any selected item is unlocked, lock all; otherwise unlock all. */
-export function toggleFlag(flag: 'locked' | 'hidden', ids?: string[]): void {
-  const { section, selected } = ctx();
-  const target = ids ?? selected;
-  if (!section || target.length === 0) return;
-  const els = section.elements.filter((e) => target.includes(e.id));
-  const value = els.some((e) => !e[flag]);
-  editSection((s) => {
-    for (const e of s.elements) if (target.includes(e.id)) e[flag] = value;
-  });
-  if (value && !ids) useUi.getState().select([]);
+  paste(copyElements(project, section, selected));
 }
 
 export function zOrder(op: ZOrderOp): void {
@@ -216,39 +181,41 @@ export function zOrder(op: ZOrderOp): void {
   if (selected.length) editSection((s) => reorderZ(s, selected, op));
 }
 
-export function align(op: AlignOp): void {
+/** Change each selected element. `live` joins the current gesture (scrub, color drag). */
+export function editSelected(apply: (el: Draft<Element>) => void, live = false): void {
   const { selected } = ctx();
-  if (selected.length) editSection((s) => alignElements(s, selected, op));
+  const fn = (s: Draft<Section>) => {
+    for (const el of s.elements) if (selected.includes(el.id)) apply(el);
+  };
+  if (live) editSectionGesture(fn);
+  else editSection(fn);
 }
 
-export function distribute(axis: 'horizontal' | 'vertical'): void {
-  const { section, selected } = ctx();
-  if (section && topmostIds(section, selected).length >= 3) editSection((s) => distributeElements(s, selected, axis));
-}
-
-export function dropInTree(ids: string[], targetId: string, position: DropPosition): void {
-  editSection((s) => {
-    moveInTree(s, ids, targetId, position);
-  });
-}
-
-export function renameElement(id: string, name: string): void {
-  editSection((s) => {
-    const el = s.elements.find((e) => e.id === id);
-    if (el && name.trim()) el.name = name.trim();
+/**
+ * Move elements into another section (dropped there), shifting y by `dy` stage px.
+ * Applied on top of the current state, so inside a drag it keeps the drag's offset.
+ */
+export function moveToSection(ids: string[], fromId: string, toId: string, dy: number): void {
+  useDocument.getState().commit((p) => {
+    transferElements(findSection(p, fromId), findSection(p, toId), ids, dy);
   });
 }
 
 // ---------- sections ----------
 
-export function addSection(): void {
-  const { project } = ctx();
-  if (!project) return;
-  const section = createSection(`Section ${project.sections.length + 1}`);
-  useDocument.getState().commit((p) => {
-    p.sections.push(section);
+/** Add a section after the current one. */
+export function addSection(): Section | null {
+  const { project, section } = ctx();
+  if (!project) return null;
+  const created = createSection(`Section ${project.sections.length + 1}`, {
+    background: section?.background ?? project.palette[0],
   });
-  useUi.getState().set({ sectionId: section.id, selectedIds: [] });
+  useDocument.getState().commit((p) => {
+    const i = p.sections.findIndex((s) => s.id === section?.id);
+    p.sections.splice(i < 0 ? p.sections.length : i + 1, 0, created);
+  });
+  selectSection(created.id);
+  return created;
 }
 
 export function deleteSection(id: string): void {
@@ -259,7 +226,7 @@ export function deleteSection(id: string): void {
     p.sections = p.sections.filter((s) => s.id !== id);
   });
   const next = project.sections[index + 1] ?? project.sections[index - 1];
-  useUi.getState().set({ sectionId: next?.id ?? null, selectedIds: [] });
+  useUi.getState().set({ sectionId: next?.id ?? null, selectedIds: [], sectionSelected: false });
 }
 
 export function moveSection(id: string, delta: -1 | 1): void {
@@ -281,8 +248,10 @@ export function updateSection(id: string, fn: (s: Draft<Section>) => void, live 
   else useDocument.getState().commit(recipe);
 }
 
-export function selectSection(id: string): void {
-  useUi.getState().set({ sectionId: id, selectedIds: [], editingTextId: null });
+/** Change page-wide settings (palette, type). */
+export function updateProject(fn: (p: Draft<Project>) => void, live = false): void {
+  if (live) useDocument.getState().updateGesture(fn);
+  else useDocument.getState().commit(fn);
 }
 
 export function undo(): void {

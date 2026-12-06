@@ -23,6 +23,11 @@ export interface DocumentState {
   updateGesture(recipe: Recipe): void;
   endGesture(): void;
   cancelGesture(): void;
+  /**
+   * Correct derived data (e.g. a text box's height measured from the DOM) without an undo
+   * step of its own. Inside a gesture it also updates the gesture's base.
+   */
+  amend(recipe: Recipe): void;
   undo(): void;
   redo(): void;
 }
@@ -77,6 +82,14 @@ export const useDocument = create<DocumentState>()((set, get) => ({
   cancelGesture() {
     const base = get().gestureBase;
     if (base) set({ project: base, gestureBase: null });
+  },
+
+  amend(recipe) {
+    const { project, gestureBase } = get();
+    if (!project) return;
+    const next = produce(project, recipe);
+    if (next === project) return;
+    set({ project: next, gestureBase: gestureBase && produce(gestureBase, recipe) });
   },
 
   undo() {

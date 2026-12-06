@@ -34,7 +34,7 @@ export async function importImageFile(file: File): Promise<Asset> {
   const original = await readAsDataUrl(file);
   const img = await loadImage(original);
   const name = file.name.replace(/\.[^.]+$/, '') || 'Image';
-  const base = { id: createId('asset'), name, kind: 'image' as const };
+  const base = { id: createId('asset'), name };
 
   if (file.type === 'image/svg+xml') {
     return { ...base, mime: file.type, dataUrl: original, width: img.naturalWidth || 300, height: img.naturalHeight || 150, bytes: file.size };

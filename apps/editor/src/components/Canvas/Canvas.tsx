@@ -1,146 +1,165 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { currentSection, useProject, useCurrentSection } from '../../store/selectors';
+import { createPageView, type PageView } from '@mg/engine';
+import type { Project } from '@mg/schema';
+import { useProject } from '../../store/selectors';
 import { useDocument } from '../../store/documentStore';
 import { useUi } from '../../store/uiStore';
-import { addImages } from '../../store/actions';
+import { addImages, selectSection } from '../../store/actions';
 import { importImageFiles } from '../../lib/images';
-import { selectionBounds } from '../../model/sectionOps';
-import { StageView } from './StageView';
-import { SelectionOverlay } from './SelectionOverlay';
-import { MotionMarkers } from './MotionMarkers';
+import { sectionOf, selectionBounds } from '../../model/sectionOps';
+import { Overlay } from './Overlay';
 import { TextEditor } from './TextEditor';
-import { ZoomControls } from './ZoomControls';
-import { elementIdAt, enterGroupTarget, resolveClickTarget } from './hitTest';
-import { startDraw, startMarquee, startMove, startPan } from './gestures';
-import { clientToStage, registerViewport, zoomBy, zoomToFit } from './viewport';
+import { clientToStage, elementIdAt, registerCanvas, restorePendingScroll, sectionAt } from './canvasGeom';
+import { startDraw, startMarquee, startMove } from './gestures';
+import { notifyCanvasChanged } from './useCanvasTick';
 
+/**
+ * The canvas IS the page: the engine renders every section into one vertical scroller.
+ * Edit and Preview show the same DOM; Edit adds the overlay and pointer editing.
+ */
 export function Canvas() {
-  const ref = useRef<HTMLDivElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<PageView | null>(null);
   const project = useProject();
-  const section = useCurrentSection();
-  const zoom = useUi((s) => s.zoom);
-  const panX = useUi((s) => s.panX);
-  const panY = useUi((s) => s.panY);
+  const mode = useUi((s) => s.mode);
   const tool = useUi((s) => s.tool);
-  const spaceHeld = useUi((s) => s.spaceHeld);
   const editingTextId = useUi((s) => s.editingTextId);
 
   useLayoutEffect(() => {
-    registerViewport(ref.current);
-    return () => registerViewport(null);
+    const scroller = scrollerRef.current!;
+    const view = createPageView(scroller);
+    viewRef.current = view;
+    registerCanvas(view, scroller, surfaceRef.current);
+    const fit = () => {
+      view.setViewport(scroller.clientWidth, scroller.clientHeight);
+      restorePendingScroll();
+      notifyCanvasChanged();
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(scroller);
+    scroller.addEventListener('scroll', notifyCanvasChanged, { passive: true });
+    return () => {
+      ro.disconnect();
+      scroller.removeEventListener('scroll', notifyCanvasChanged);
+      registerCanvas(null, null, null);
+      view.destroy();
+    };
   }, []);
 
-  // Fit the stage whenever the section changes (and on first load).
-  const sectionId = section?.id;
+  // Edit ↔ Preview changes the canvas size: re-fit now and put the scroll position back.
   useLayoutEffect(() => {
-    zoomToFit(latestSection());
-  }, [sectionId]);
+    const scroller = scrollerRef.current!;
+    viewRef.current?.setViewport(scroller.clientWidth, scroller.clientHeight);
+    restorePendingScroll();
+    notifyCanvasChanged();
+  }, [mode]);
 
-  useWheel(ref);
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (!view || !project) return;
+    view.update(project, { invisibleIds: editingTextId ? new Set([editingTextId]) : undefined });
+    syncTextHeights(project, view);
+    notifyCanvasChanged();
+  }, [project, editingTextId]);
 
-  if (!project || !section) return <main ref={ref} className="canvas" />;
+  useEffect(() => {
+    if (mode === 'preview') scrollerRef.current?.focus();
+  }, [mode]);
+
+  const editing = mode === 'edit';
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button === 2) return;
+    const doc = useDocument.getState().project;
+    if (!editing || e.button !== 0 || !doc) return;
     const ui = useUi.getState();
-    if (e.button === 1 || ui.spaceHeld || ui.tool === 'hand') {
-      e.preventDefault();
-      return startPan(e);
-    }
-    if (ui.tool === 'rect' || ui.tool === 'ellipse' || ui.tool === 'text') return startDraw(e, ui.tool);
+    const sectionId = sectionAt(e.clientX, e.clientY);
+    if (!sectionId) return;
+    if (ui.tool !== 'move') return startDraw(e, ui.tool, sectionId);
 
-    const leafId = elementIdAt(e.target);
-    const id = leafId && resolveClickTarget(section, leafId, ui.selectedIds, e.metaKey || e.ctrlKey);
-    if (id) {
-      if (e.shiftKey) {
+    const id = elementIdAt(e.target);
+    const owner = id ? sectionOf(doc, id) : undefined;
+    if (id && owner) {
+      const sameSection = owner.id === ui.sectionId;
+      if (e.shiftKey && sameSection) {
         ui.toggleSelect(id);
         if (!useUi.getState().selectedIds.includes(id)) return;
-      } else if (!ui.selectedIds.includes(id)) {
-        ui.select([id]);
+      } else if (!(sameSection && ui.selectedIds.includes(id))) {
+        ui.select([id], owner.id);
       }
-      return startMove(e, section);
+      return startMove(e, owner);
     }
+
     // Empty space inside a multi-selection's bounds still drags the selection.
-    const bounds = ui.selectedIds.length > 1 ? selectionBounds(section, ui.selectedIds) : null;
-    const p = clientToStage(e.clientX, e.clientY);
-    if (bounds && !e.shiftKey && p.x >= bounds.x && p.x <= bounds.x + bounds.width && p.y >= bounds.y && p.y <= bounds.y + bounds.height) {
-      return startMove(e, section);
+    const section = doc.sections.find((s) => s.id === sectionId)!;
+    if (ui.sectionId === sectionId && ui.selectedIds.length > 1 && !e.shiftKey) {
+      const b = selectionBounds(section, ui.selectedIds);
+      const p = clientToStage(sectionId, e.clientX, e.clientY);
+      if (b && p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height) return startMove(e, section);
     }
-    if (!e.shiftKey) ui.select([]);
-    startMarquee(e, section, e.shiftKey);
+    if (!e.shiftKey || ui.sectionId !== sectionId) selectSection(sectionId);
+    startMarquee(e, sectionId, e.shiftKey);
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
-    const leafId = elementIdAt(e.target);
-    if (!leafId) return;
-    const ui = useUi.getState();
-    const child = enterGroupTarget(section, leafId, ui.selectedIds);
-    if (child) return ui.select([child]);
-    const el = section.elements.find((x) => x.id === leafId);
-    if (el?.type === 'text' && !el.locked) ui.set({ selectedIds: [el.id], editingTextId: el.id });
+    const doc = useDocument.getState().project;
+    const id = editing && doc ? elementIdAt(e.target) : null;
+    const owner = id && doc ? sectionOf(doc, id) : undefined;
+    const el = owner?.elements.find((x) => x.id === id);
+    if (owner && el?.type === 'text') useUi.getState().set({ sectionId: owner.id, selectedIds: [el.id], editingTextId: el.id });
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
-    if (e.buttons !== 0) return;
-    const ui = useUi.getState();
-    const leafId = elementIdAt(e.target);
-    const id = leafId ? resolveClickTarget(section, leafId, ui.selectedIds, e.metaKey || e.ctrlKey) : null;
-    if (id !== ui.hoveredId) ui.set({ hoveredId: id });
+    if (!editing || e.buttons !== 0) return;
+    const id = elementIdAt(e.target);
+    if (id !== useUi.getState().hoveredId) useUi.getState().set({ hoveredId: id });
   };
 
   const onDrop = async (e: React.DragEvent) => {
     e.preventDefault();
-    const at = clientToStage(e.clientX, e.clientY);
+    const sectionId = sectionAt(e.clientX, e.clientY);
+    if (!editing || !sectionId) return;
+    const at = { sectionId, ...clientToStage(sectionId, e.clientX, e.clientY) };
     addImages(await importImageFiles(e.dataTransfer.files), at);
   };
 
-  const cursor = spaceHeld || tool === 'hand' ? 'grab' : tool === 'move' ? 'default' : 'crosshair';
-
   return (
-    <main
-      ref={ref}
-      className="canvas"
-      data-testid="canvas"
-      style={{ cursor }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerLeave={() => useUi.getState().set({ hoveredId: null })}
-      onDoubleClick={onDoubleClick}
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={onDrop}
-    >
-      <div className="canvas__world" style={{ transform: `translate(${panX}px, ${panY}px) scale(${zoom})` }}>
-        <StageView project={project} section={section} mode="editor" invisibleId={editingTextId} />
-      </div>
-      <SelectionOverlay section={section} />
-      <MotionMarkers section={section} project={project} />
-      {editingTextId && <TextEditor key={editingTextId} section={section} project={project} id={editingTextId} />}
-      <ZoomControls onFit={() => zoomToFit(section)} onZoom={(f) => zoomBy(f)} />
+    <main ref={surfaceRef} className={`canvas canvas--${mode}`} data-testid="canvas">
+      <div
+        ref={scrollerRef}
+        className="canvas__scroller"
+        data-testid="page-scroller"
+        tabIndex={-1}
+        style={{ cursor: editing && tool !== 'move' ? 'crosshair' : undefined }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerLeave={() => editing && useUi.getState().set({ hoveredId: null })}
+        onDoubleClick={onDoubleClick}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={onDrop}
+      />
+      {editing && project && <Overlay project={project} />}
+      {editing && project && editingTextId && <TextEditor key={editingTextId} project={project} id={editingTextId} />}
     </main>
   );
 }
 
-/** The current section as of now (for effects, outside render). */
-function latestSection() {
-  return currentSection(useDocument.getState().project, useUi.getState().sectionId);
-}
-
-/** Ctrl/Cmd + wheel (and trackpad pinch) zooms around the cursor; plain wheel pans. */
-function useWheel(ref: React.RefObject<HTMLDivElement | null>) {
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const ui = useUi.getState();
-      if (e.ctrlKey || e.metaKey) {
-        const r = el.getBoundingClientRect();
-        zoomBy(Math.exp(-e.deltaY * 0.01), { x: e.clientX - r.left, y: e.clientY - r.top });
-      } else {
-        ui.set({ panX: ui.panX - e.deltaX, panY: ui.panY - e.deltaY });
-      }
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [ref]);
+/** Text boxes grow with their text: copy the rendered height into the model (no undo step). */
+function syncTextHeights(project: Project, view: PageView) {
+  const changes: { sectionId: string; id: string; height: number }[] = [];
+  for (const s of project.sections) {
+    for (const el of s.elements) {
+      if (el.type !== 'text') continue;
+      const h = view.elementNode(el.id)?.offsetHeight;
+      if (h && Math.abs(h - el.height) > 0.5) changes.push({ sectionId: s.id, id: el.id, height: h });
+    }
+  }
+  if (changes.length === 0) return;
+  useDocument.getState().amend((p) => {
+    for (const c of changes) {
+      const el = p.sections.find((s) => s.id === c.sectionId)?.elements.find((e) => e.id === c.id);
+      if (el) el.height = c.height;
+    }
+  });
 }
