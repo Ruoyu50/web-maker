@@ -9,7 +9,7 @@ import type {
 import type { FeelPreset } from './feel';
 import { PROJECT_VERSION, type Asset, type Project, type Tokens } from './project';
 import type { Section } from './section';
-import type { Track, TrackKind } from './track';
+import type { Stagger, Track, TrackKind } from './track';
 
 export const FEEL_IDS = {
   light: 'feel-light',
@@ -63,6 +63,7 @@ export function createSection(name = 'Section 1'): Section {
     stage: { ...DEFAULT_STAGE },
     transition: { effect: 'none', direction: 'up', feel: { kind: 'preset', presetId: FEEL_IDS.smooth } },
     elements: [],
+    sequence: [],
   };
 }
 
@@ -182,5 +183,19 @@ export function createTrack(kind: TrackKind, defaultFeelId: string, effectId?: s
     timing: { mode: kind === 'out' ? 'withNextIn' : 'afterPrevious', offset: 0 },
     stagger: null,
     keyframes: [],
+  };
+}
+
+/**
+ * Default stagger: left to right, 0.1 s apart. `batchId` links tracks created together on a
+ * multi-selection; `children` runs a group's track on each child instead.
+ */
+export function createStagger(target: Stagger['target'], batchId: string | null = null): Stagger {
+  return {
+    target,
+    batchId: target === 'batch' ? (batchId ?? createId('batch')) : null,
+    order: 'leftToRight',
+    interval: 0.1,
+    seed: Math.floor(Math.random() * 2 ** 31),
   };
 }

@@ -53,5 +53,11 @@ export const SectionSchema = z.object({
   transition: TransitionSchema,
   /** Flat list; hierarchy via `parentId`. Order = z-order among siblings. */
   elements: z.array(ElementSchema),
+  /**
+   * Timeline order: element ids, earliest first. "After previous" / "with previous" refer to
+   * this order. Animated elements missing from it follow in document order; unknown ids are
+   * ignored, so deleting or pasting elements never needs to touch it.
+   */
+  sequence: z.array(IdSchema),
 });
 export type Section = z.infer<typeof SectionSchema>;

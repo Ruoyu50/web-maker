@@ -25,6 +25,11 @@ export interface UiState {
   marquee: Rect | null;
   /** Live box while drawing a new shape, stage coordinates. */
   drawRect: Rect | null;
+  /**
+   * Batches being edited one member at a time: batchId → the member track id.
+   * Absent = "Edit as batch" (the default).
+   */
+  batchSingle: Record<string, string>;
 
   select(ids: string[]): void;
   toggleSelect(id: string): void;
@@ -48,6 +53,7 @@ export const useUi = create<UiState>()((set) => ({
   saveStatus: 'idle',
   marquee: null,
   drawRect: null,
+  batchSingle: {},
 
   select: (ids) => set({ selectedIds: [...new Set(ids)] }),
   toggleSelect: (id) =>

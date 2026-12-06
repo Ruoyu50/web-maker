@@ -5,11 +5,17 @@ type RawProject = Record<string, unknown>;
 /** A migration upgrades a raw project from version N to N + 1. */
 export type Migration = (raw: RawProject) => RawProject;
 
-/**
- * Registry: key N migrates version N → N + 1.
- * When PROJECT_VERSION becomes 2, add `1: (raw) => ({ ...raw, version: 2, ...changes })`.
- */
-export const migrations: Readonly<Record<number, Migration>> = {};
+/** Registry: key N migrates version N → N + 1. */
+export const migrations: Readonly<Record<number, Migration>> = {
+  /** v2 (M2): sections get a timeline `sequence`; empty = document order. */
+  1: (raw) => ({
+    ...raw,
+    version: 2,
+    sections: Array.isArray(raw.sections)
+      ? raw.sections.map((s: Record<string, unknown>) => ({ sequence: [], ...s }))
+      : raw.sections,
+  }),
+};
 
 export class ProjectFormatError extends Error {
   override name = 'ProjectFormatError';

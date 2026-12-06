@@ -19,7 +19,7 @@ This document covers the data model and package boundaries.
 
 ```
 packages/schema     Types, zod validation, defaults, tree helpers, migrations. No DOM.
-packages/engine     Pure TS, no React. Renders a section into a DOM root; (M2) builds GSAP timelines.
+packages/engine     Pure TS, no React. Renders a section into a DOM root and plays it (GSAP + SplitText).
 packages/exporter   (M4) Bundles project + engine + GSAP + inlined images into one HTML file.
 apps/editor         React + Vite + Zustand editor. Calls the engine directly for canvas and preview.
 e2e/                Playwright tests (Chromium + WebKit) for editor flows and, later, exported pages.
@@ -46,6 +46,7 @@ Project
    ├─ background { color, imageAssetId, fit }
    ├─ stage { width, height }                 default 1920 × 1080
    ├─ transition { effect, direction, feel }
+   ├─ sequence  string[]                      timeline order of animated elements (element ids)
    └─ elements  Element[]  (flat list)
       ├─ type: rect | ellipse | text | image | group | svg | video
       ├─ name, x, y, width, height, rotation, opacity
@@ -75,18 +76,24 @@ Project
 - **Feels by reference.** Tracks point at a preset id, so editing a preset updates every use.
 - **Out tracks** default to `timing.mode = 'withNextIn'`: leave when the next element enters,
   or at section end if last — turning one on always visibly does something.
-- **Stagger.** Tracks created together on a multi-selection share a `batchId`; the engine
-  orders them by `order` and spaces them by `interval`. On a group, `target: 'children'` runs
-  the track on each child instead of the group box. `seed` keeps "random" stable between
-  preview and export.
+- **Stagger and batches.** Tracks created together on a multi-selection are separate per-element
+  tracks that share a `batchId`. The engine plays a batch as one timeline item, orders members by
+  `order` and spaces them by `interval`. The editor edits a batch as a unit ("Edit as batch"), or
+  one member alone ("Edit this one"), which detaches that member (`stagger = null`). On a group,
+  `target: 'children'` runs the track on each child instead of the group box. `seed` keeps
+  "random" stable between preview and export.
+- **Timeline order is `section.sequence`**, not z-order, because draw order and appearance order
+  are different things. It's a hint, not an index: animated elements missing from it follow in
+  document order, and unknown ids are ignored, so element edits never have to maintain it.
 - **Integrity** (`integrity.ts`) checks what zod shapes can't: unique ids, parent links point at
   groups in the same section, no cycles, and feel/asset/token references exist.
 
 ### Versioning
 
-`PROJECT_VERSION` (currently 1) is stored in every project. `migrateProject(raw)` upgrades
+`PROJECT_VERSION` (currently 2) is stored in every project. `migrateProject(raw)` upgrades
 older documents step by step through the `migrations` registry (`N → N+1`) and then validates.
 Storage and (M4) `.mgproj` import go through it, so old files keep opening.
+`1 → 2` (M2) adds `section.sequence = []`.
 
 ## Engine (`packages/engine`)
 
@@ -96,19 +103,55 @@ Storage and (M4) `.mgproj` import go through it, so old files keep opening.
 - `mode: 'editor'` keeps hidden elements in the DOM (`display:none`), makes locked ones ignore
   the pointer, and doesn't clip the stage (off-stage elements stay visible for animation
   setup). `mode: 'player'` omits hidden elements and clips.
-- M2 adds timeline building (one GSAP master timeline per section) and play/pause/seek/progress;
-  M3 adds scroll binding per template.
+
+```
+render/     createStageRenderer: section → DOM (geometry, styles, z-order)
+motion/     MotionState per node + writeMotion: the only CSS animation touches
+effects/    effect registry: in/out (offState), text (SplitText), emphasis, loops; param metadata
+timeline/   computeSchedule: tracks → start times (pure; also drives the editor timeline)
+player/     createPlayer: schedule → GSAP master timeline + loops + click/hover timelines
+```
+
+**Rendering and motion are separate.** The renderer owns `left/top/width/height`,
+`transform: rotate()` and `opacity`. Animation owns `translate`, `scale`, `filter` (blur +
+`opacity()`) and `clip-path`. GSAP tweens plain `MotionState` objects, and the player writes
+them to those CSS properties. So:
+- a re-render never cancels an animation, and an animation never loses the element's rotation or
+  opacity;
+- translate is in the stage frame, so a "slide from left" on a rotated element still moves
+  left;
+- in/out, emphasis (`emScale`) and loop (`lpScale`, `lpY`) channels combine instead of
+  overwriting each other;
+- tests can read motion values directly (`player.motionOf(id)`).
+
+**Effects are data plus a small builder.** An in/out effect defines only its "away" state. The
+player tweens away → rest for in, and rest → away with a mirrored ease for out, so out is always
+the exact reverse. Effects describe their params (`ParamDef`: type, default, range, unit, basic
+or advanced, `showIf`), and the editor's Animate tab draws controls from that metadata.
+
+**Scheduling is separate from GSAP.** `computeSchedule(section, feels)` returns entries
+`{ trackId, elementId, targetId, kind, start, duration }`, loops, click/hover tracks, per-element
+spans (in / hold / out) and the section duration. The rules are documented at the top of
+`timeline/schedule.ts`. The player turns entries into tweens, and the editor's timeline draws
+bars from the same data, so the two can't disagree.
+
+**Player.** One paused master timeline per section: `play / pause / restart / seek / time /
+isPlaying / destroy`. Elements with an in-track are in their away state at time 0 (GSAP
+`immediateRender`), so seeking anywhere, including backwards, gives the same frame. Loops have
+their own repeating timelines, started and stopped from the master's position. M3 binds the
+master timeline to templates (click to advance, scroll scrub, viewport) and reduced motion.
 
 ## Editor (`apps/editor/src`)
 
 ```
-model/        Pure operations on a Section (geometry, transform, structure, align, clipboard).
-              They mutate what they're given; the store passes immer drafts. Unit-tested.
-store/        documentStore (project + undo/redo + gestures), uiStore (selection, tool, zoom…),
-              actions (commands used by UI and shortcuts), selectors, sync (prune stale selection).
+model/        Pure operations on a Section (geometry, transform, structure, align, clipboard,
+              tracks). They mutate what they're given; the store passes immer drafts. Unit-tested.
+store/        documentStore (project + undo/redo + gestures), uiStore (selection, tool, zoom,
+              batch edit mode…), actions + trackActions (commands used by UI and shortcuts),
+              selectors, sync (prune stale selection).
 storage/      ProjectStorage interface, Dexie (IndexedDB) and in-memory implementations, autosave.
-components/   TopBar, LeftPanel (sections + layer tree), Canvas (engine host + overlay +
-              gestures), Inspector (Design / Animate), Timeline, Preview.
+components/   TopBar, LeftPanel (sections + layer tree), Canvas (engine host + overlay + motion
+              markers + gestures), Inspector (Design / Animate), Timeline, Preview (engine player).
 hooks/        useShortcuts (Figma-like keyboard map).
 lib/          image import/compression, drag helper, file picker.
 ```
@@ -120,6 +163,15 @@ goes through `commit(recipe)` (immer). Continuous edits — dragging, resizing, 
 scrubbing a number, picking a color, typing text — use a **gesture**: `beginGesture()`, any
 number of `updateGesture(recipe)` calls (each re-applied to the starting state), then
 `endGesture()` pushes exactly one undo step. UI state (selection, zoom, tool) is not undoable.
+
+### Animation editing
+
+The Animate tab shows **cards**: one per track, or one per batch (`model/tracks.ts →
+trackCards`). Every card edit goes through `editCard`, which resolves the tracks to change with
+`cardTarget`: the whole batch, or one member plus "detach" when the batch is in "Edit this one"
+mode (`uiStore.batchSingle`). Canvas markers and timeline drags use the same rule
+(`trackTarget`), so all three surfaces behave the same. The canvas never plays animation; Preview
+and the effect-tile hover previews create real `createPlayer` instances.
 
 ### Storage
 

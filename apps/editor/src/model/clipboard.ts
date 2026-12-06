@@ -22,14 +22,23 @@ export function copyElements(project: Project, section: Section, ids: readonly s
   };
 }
 
-/** Deep copy with fresh element and track ids; parent links are remapped inside the copy. */
+/**
+ * Deep copy with fresh element and track ids; parent links are remapped inside the copy.
+ * Copied batch tracks form a new batch of their own instead of joining the original one.
+ */
 export function cloneWithNewIds(elements: readonly Element[]): Element[] {
   const idMap = new Map(elements.map((e) => [e.id, createId('el')]));
+  const batchMap = new Map<string, string>();
+  const newBatch = (id: string) => batchMap.get(id) ?? batchMap.set(id, createId('batch')).get(id)!;
   return elements.map((e) => {
     const copy = structuredClone(e);
     copy.id = idMap.get(e.id)!;
     copy.parentId = e.parentId ? (idMap.get(e.parentId) ?? e.parentId) : null;
-    copy.tracks = copy.tracks.map((t) => ({ ...t, id: createId('trk') }));
+    copy.tracks = copy.tracks.map((t) => ({
+      ...t,
+      id: createId('trk'),
+      stagger: t.stagger?.batchId ? { ...t.stagger, batchId: newBatch(t.stagger.batchId) } : t.stagger,
+    }));
     return copy;
   });
 }

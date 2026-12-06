@@ -7,6 +7,7 @@ import { importImageFiles } from '../../lib/images';
 import { selectionBounds } from '../../model/sectionOps';
 import { StageView } from './StageView';
 import { SelectionOverlay } from './SelectionOverlay';
+import { MotionMarkers } from './MotionMarkers';
 import { TextEditor } from './TextEditor';
 import { ZoomControls } from './ZoomControls';
 import { elementIdAt, enterGroupTarget, resolveClickTarget } from './hitTest';
@@ -112,6 +113,7 @@ export function Canvas() {
         <StageView project={project} section={section} mode="editor" invisibleId={editingTextId} />
       </div>
       <SelectionOverlay section={section} />
+      <MotionMarkers section={section} project={project} />
       {editingTextId && <TextEditor key={editingTextId} section={section} project={project} id={editingTextId} />}
       <ZoomControls onFit={() => zoomToFit(section)} onZoom={(f) => zoomBy(f)} />
     </main>
