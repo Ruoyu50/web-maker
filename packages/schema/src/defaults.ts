@@ -1,3 +1,4 @@
+import { defaultBehavior } from './behavior';
 import { createId } from './common';
 import type { EllipseElement, ImageElement, RectElement, TextElement, TextRole } from './element';
 import { PROJECT_VERSION, type Asset, type Project, type TypeScale } from './project';
@@ -18,7 +19,7 @@ export function defaultTypeScale(): TypeScale {
 }
 
 export function createSection(name = 'Section 1', init: Partial<Omit<Section, 'id'>> = {}): Section {
-  return { id: createId('sec'), name, height: 1, background: DEFAULT_PALETTE[0]!, elements: [], ...init };
+  return { id: createId('sec'), name, height: 1, pin: 0, background: DEFAULT_PALETTE[0]!, elements: [], ...init };
 }
 
 export function createProject(name = 'Untitled'): Project {
@@ -54,6 +55,7 @@ function base(init: BoxInit, fallbackName: string, w: number, h: number) {
     height: init.height ?? h,
     rotation: 0,
     opacity: 1,
+    ...defaultBehavior(),
   };
 }
 

@@ -12,8 +12,9 @@ describes the code.
 
 - **The canvas is the page.** There is no separate stage or preview window. Edit and Preview
   render the same DOM through the same engine; Edit only adds an overlay.
-- **Few concepts.** Sections, elements and (from S2) three behaviors: pin, appear and move while
-  scrolling. Presets first; numbers behind an "Advanced" disclosure.
+- **Few concepts.** Sections, elements and three behaviors: pin (sections), appear and move
+  while scrolling (elements), plus a parallax speed. Presets first; numbers behind an
+  "Advanced" disclosure.
 - **One engine.** The editor canvas and the exported page both render through
   `packages/engine`, so they always match.
 
@@ -21,8 +22,8 @@ describes the code.
 
 ```
 packages/schema     Types, zod validation, defaults, migrations. No DOM.
-packages/engine     Pure TS, no React. Renders a project as a scrolling page (and from S2 plays
-                    its scroll behaviors with GSAP ScrollTrigger).
+packages/engine     Pure TS, no React. Renders a project as a scrolling page and plays its
+                    scroll behaviors with GSAP ScrollTrigger.
 apps/editor         React + Vite + Zustand editor.
 e2e/                Playwright tests (Chromium + WebKit).
 ```
@@ -30,7 +31,7 @@ e2e/                Playwright tests (Chromium + WebKit).
 Dependency direction: `editor → engine → schema`. The engine and schema never import React or
 the editor. Workspace packages are consumed as TypeScript source.
 
-## Data model (`packages/schema/src`, version 1)
+## Data model (`packages/schema/src`, version 2)
 
 ```
 Project
@@ -39,17 +40,27 @@ Project
 ├─ type      { family, h1, h2, body }         each role: size, weight, lineHeight, letterSpacing
 ├─ assets    Asset[]                          images inline as data URLs
 └─ sections  Section[]                        top to bottom, ≥ 1
-   ├─ name, height (screens), background
+   ├─ name, height (screens), pin (screens, 0 = not pinned), background
    └─ elements Element[]                      back to front
       ├─ type: rect | ellipse | text | image
-      ├─ name, x, y, width, height, rotation, opacity
-      └─ style: rect {fill, radius} · ellipse {fill} · text {text, role, color, align}
-                image {assetId, fit, radius} (+ alt)
+      ├─ name, x, y, width, height, rotation, opacity      ← the normal (= end) pose
+      ├─ style: rect {fill, radius} · ellipse {fill} · text {text, role, color, align}
+      │         image {assetId, fit, radius} (+ alt)
+      ├─ appear  { type: none|fade|rise|pop|scale, stagger }
+      ├─ move    { start: {dx, dy, scale, rotate, opacity, color|null}, from, to } | null
+      ├─ speed   parallax, 1 = with the page
+      └─ feel    { preset: smooth|snappy|bouncy|heavy|custom, duration, ease }
 ```
 
 - **Design frame.** One screen is 1440 × 900 design pixels (`PAGE_WIDTH`, `SCREEN_HEIGHT`).
   A section `height` of 2 gives a stage of 1440 × 1800. Element geometry is relative to its
   section's stage.
+- **Pinned sections.** With `pin > 0` the stage is one screen (`stageScreens`), and the
+  section takes 1 + pin screens of the page (`sectionScreens`). `pageMap(sections)` gives each
+  section's start in screens and the total page length.
+- **Scroll is the timeline.** A move's `from` / `to` are scroll positions in screens relative
+  to its section: 0 is when the section's top reaches the top of the window. In a pinned
+  section, 0 … pin is the stretch during which it stays put.
 - **Text height is derived.** The renderer lets text boxes grow with their content; the editor
   copies the measured height into the model (`documentStore.amend`, no undo step) so selection
   and snapping use the real box.
@@ -64,11 +75,32 @@ stageNode(id), elementNode(id), destroy() }`.
 
 ```
 .mg-page                         --mg-vh (one screen, CSS px), --mg-s (design → CSS scale)
-└─ section.mg-section            height: height × --mg-vh; background color; full width
-   └─ .mg-frame                  the visible box of the section (from S2: sticky when pinned)
-      └─ .mg-stage               1440 × height·900 design px, scaled by --mg-s, centered
+└─ section.mg-section            height: sectionScreens × --mg-vh; background; full width
+   └─ .mg-frame                  the visible box: stageScreens × --mg-vh
+                                 (.mg-frame--pinned: position sticky, top 0)
+      └─ .mg-stage               1440 × stageHeight design px, scaled by --mg-s, centered
          └─ .mg-el               one node per element, reused by id
 ```
+
+**Pinning** is plain CSS: the tall section scrolls past while its one-screen frame sticks to
+the top of the window. No JavaScript is involved, so Edit and Preview lay out the same.
+
+**Behaviors.** `createScrollPlayer(view, project, { scroller, reducedMotion })`
+(`player/scrollPlayer.ts`) runs in Preview and, from S3, in the exported page.
+- **One transform per element.** Each animated element has three numbers: move progress,
+  appear progress and parallax offset. `composeVisual` (`motion/compose.ts`) turns them into a
+  single `transform`, opacity and color, so behaviors never overwrite each other.
+- **Move:** a 0→1 GSAP tween scrubbed by ScrollTrigger over the move's range, with the feel's
+  ease; the scrub trails the scroll by half the feel's duration.
+- **Parallax:** a ScrollTrigger `onUpdate` that offsets the element by (speed − 1) × its distance
+  from the middle of the window.
+- **Appear:** ScrollTrigger `onEnter` plays a 0→1 tween with the feel's duration and ease;
+  `onLeaveBack` resets it. Staggered elements of a section use `ScrollTrigger.batch` and play
+  0.12 s apart.
+- **Positions** are numbers computed from `pageMap` × viewport height, not measured from the
+  DOM, so sticky frames and transformed nodes can't skew them.
+- **`destroy()`** kills everything and re-applies the static styles.
+- **Reduced motion:** appears become fades; moves keep only opacity and color; parallax is off.
 
 **Layout.** `computeLayout(viewportW, viewportH)`: one screen equals one viewport height, and
 the scale fits one design screen into the viewport ("contain"). Every vertical distance on the
@@ -82,7 +114,8 @@ The page CSS (`PAGE_CSS`) is injected once per document and will be inlined into
 
 ```
 model/        Pure operations on sections: geometry, transform (move/resize/rotate/scale),
-              sectionOps (z-order, delete, transfer between sections), snap, clipboard.
+              sectionOps (z-order, delete, transfer between sections), snap, clipboard,
+              behavior (default move ranges, posed box, range snapping).
 store/        documentStore (project + undo/redo + gestures + amend), uiStore (mode, selection,
               tool, guides…), actions (commands used by UI and shortcuts), selectors, sync.
 storage/      ProjectStorage interface, Dexie (IndexedDB, database `mg-scroll`), autosave.
@@ -90,9 +123,11 @@ components/
   Canvas/     Canvas (hosts the engine page in a scroller), canvasGeom (screen ↔ stage mapping,
               mode switch with scroll keeping), gestures (move/resize/rotate/draw/marquee with
               snapping), Overlay (selection, handles, guides, section chips), TextEditor.
-  Panel/      FloatingPanel (placed beside the selection), ElementPanel, SectionPanel, PagePanel.
+  Panel/      FloatingPanel (placed beside the selection), ElementPanel, ScrollFields (appear,
+              move, speed, feel; start pose fields), SectionPanel (incl. pin), PagePanel.
+  Ruler/      ScrollRuler: page map, pinned bands, move bars with handles, click to jump.
   fields/     NumberField (type or scrub), ColorField (palette swatches + custom), Segmented,
-              SelectField.
+              SelectField, CheckField, SliderField.
   TopBar/     Tools, + Section, undo/redo, Page, Preview.
 hooks/        useShortcuts.
 lib/          image import/compression, pointer drag helper, file picker.
@@ -109,12 +144,25 @@ not computed from scroll offsets.
 Pointer gestures convert to the stage coordinates of the section they started in
 (`clientToStage`). Dropping elements over another section moves them into it, keeping their
 on-screen position. Snapping (`model/snap.ts`) offers section edges and center, screen lines
-inside tall sections, and other elements' edges and centers, within 6 screen px.
+inside tall sections, and other elements' edges and centers, within 6 screen px. Moving near
+the scroller's top or bottom edge auto-scrolls and re-runs the drag each frame.
+
+**Set start pose** (`uiStore.poseEdit`) draws selected moving elements in their start pose: the
+engine applies it via `RenderOptions.posedIds`, and the overlay draws the posed frame plus a
+dashed outline of the end pose. Move, resize (uniform scale) and rotate gestures then write
+`move.start` instead of the geometry.
+
+### Scroll ruler
+
+`ScrollRuler` maps the whole page (`pageMap`) onto its own height. It re-renders on every
+scroll tick. The window box's top edge marks the current scroll position, which is the same
+thing a move's `from` / `to` measure. Bars write ranges through `setMoveRange`, which snaps
+them (`model/behavior.setRange`) inside one gesture.
 
 ### Edit / Preview
 
-`uiStore.mode` is `edit` or `preview`. Preview removes the top bar, overlay and panels, so the
-page fills the window. `setMode` stores the scroll position in screens. After the canvas
+`uiStore.mode` is `edit` or `preview`. Preview removes the top bar, ruler, overlay and panels,
+so the page fills the window, and starts the scroll player; leaving Preview destroys it. `setMode` stores the scroll position in screens. After the canvas
 re-fits (`setViewport`), `restorePendingScroll` puts it back. Tab toggles the mode (not while
 typing); Esc returns to Edit.
 

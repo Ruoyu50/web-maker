@@ -89,13 +89,14 @@ test('an element dropped on another section moves into it', async ({ page }) => 
   await load(page, longPage());
   const marker = (await state(page)).project.sections[0]!.elements[0]!;
   // Scroll a little so Hero's marker and the top of Middle are both on screen, then drag
-  // the marker (grabbed 150 px below its top) to 100 px into Middle.
-  await scrollTo(page, 150);
-  await drag(page, await stagePoint(page, 0, 200, 250), await stagePoint(page, 1, 200, 100));
+  // the marker (grabbed 150 px below its top) to 80 px into Middle (clear of the bottom edge,
+  // where the page would start to auto-scroll, and of any snap line).
+  await scrollTo(page, 200);
+  await drag(page, await stagePoint(page, 0, 200, 250), await stagePoint(page, 1, 200, 80));
   const s = await state(page);
   expect(s.project.sections[0]!.elements.some((e) => e.id === marker.id)).toBe(false);
   const moved = s.project.sections[1]!.elements.find((e) => e.id === marker.id)!;
-  expect(Math.abs(moved.y - -50)).toBeLessThanOrEqual(3);
+  expect(Math.abs(moved.y - -70)).toBeLessThanOrEqual(3);
   expect(s.sectionId).toBe(s.project.sections[1]!.id);
 });
 

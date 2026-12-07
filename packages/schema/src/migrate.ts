@@ -5,8 +5,27 @@ type RawProject = Record<string, unknown>;
 /** A migration upgrades a raw project from version N to N + 1. */
 export type Migration = (raw: RawProject) => RawProject;
 
-/** Registry: key N migrates version N → N + 1. */
-export const migrations: Readonly<Record<number, Migration>> = {};
+type Raw = RawProject;
+
+/** Registry: key N migrates version N → N + 1. Values are written out, not taken from defaults. */
+export const migrations: Readonly<Record<number, Migration>> = {
+  /** S2: sections can pin; elements get appear / move / parallax speed / feel. */
+  1: (raw) => ({
+    ...raw,
+    version: 2,
+    sections: ((raw.sections as Raw[] | undefined) ?? []).map((s) => ({
+      ...s,
+      pin: 0,
+      elements: ((s.elements as Raw[] | undefined) ?? []).map((e) => ({
+        ...e,
+        appear: { type: 'none', stagger: false },
+        move: null,
+        speed: 1,
+        feel: { preset: 'smooth', duration: 0.8, ease: 'power2.out' },
+      })),
+    })),
+  }),
+};
 
 export class ProjectFormatError extends Error {
   override name = 'ProjectFormatError';

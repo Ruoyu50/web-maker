@@ -7,6 +7,9 @@ import {
   createRect,
   createSection,
   createText,
+  neutralPose,
+  pageMap,
+  sectionScreens,
   stageHeight,
   type Asset,
   type Project,
@@ -47,6 +50,19 @@ describe('defaults', () => {
   });
 });
 
+describe('page map', () => {
+  it('a pinned section is one screen of stage plus its pin length of scroll', () => {
+    const sections = [
+      createSection('Hero'),
+      createSection('Pinned', { height: 3, pin: 2 }),
+      createSection('Tall', { height: 1.5 }),
+    ];
+    expect(stageHeight(sections[1]!)).toBe(900);
+    expect(sectionScreens(sections[1]!)).toBe(3);
+    expect(pageMap(sections)).toEqual({ starts: [0, 1, 4], total: 5.5 });
+  });
+});
+
 describe('validation', () => {
   it('rejects a project without sections', () => {
     expect(ProjectSchema.safeParse(projectWith((p) => (p.sections = []))).success).toBe(false);
@@ -63,6 +79,15 @@ describe('validation', () => {
     const result = ProjectSchema.safeParse(bad);
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.message).toMatch(/Duplicate id/);
+  });
+
+  it('rejects a move that ends before it starts', () => {
+    const r = createRect();
+    r.move = { start: neutralPose(), from: 1, to: 0.5 };
+    const bad = projectWith((p) => p.sections[0]!.elements.push(r));
+    expect(ProjectSchema.safeParse(bad).success).toBe(false);
+    r.move.to = 2;
+    expect(ProjectSchema.safeParse(bad).success).toBe(true);
   });
 
   it('rejects images pointing at a missing asset', () => {

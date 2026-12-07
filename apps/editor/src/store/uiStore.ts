@@ -32,6 +32,11 @@ export interface UiState {
   /** Elements are being dragged: hide the floating panel. */
   dragging: boolean;
   pagePanelOpen: boolean;
+  /**
+   * "Set start pose": selected elements that move while scrolling are shown, dragged, scaled,
+   * rotated and recolored in their start pose. Stays on while the selection changes.
+   */
+  poseEdit: boolean;
   saveStatus: SaveStatus;
   marquee: SectionRect | null;
   drawRect: SectionRect | null;
@@ -52,6 +57,7 @@ export const useUi = create<UiState>()((set) => ({
   editingTextId: null,
   dragging: false,
   pagePanelOpen: false,
+  poseEdit: false,
   saveStatus: 'idle',
   marquee: null,
   drawRect: null,

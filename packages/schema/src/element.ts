@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BehaviorFields } from './behavior';
 import { ColorSchema, IdSchema } from './common';
 
 export const ELEMENT_TYPES = ['rect', 'ellipse', 'text', 'image'] as const;
@@ -22,6 +23,7 @@ const ElementBase = z.object({
   height: z.number().nonnegative(),
   rotation: z.number(),
   opacity: z.number().min(0).max(1),
+  ...BehaviorFields,
 });
 
 export const RectElementSchema = ElementBase.extend({

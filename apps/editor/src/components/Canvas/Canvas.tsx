@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { createPageView, type PageView } from '@mg/engine';
+import { createPageView, createScrollPlayer, prefersReducedMotion, type PageView, type ScrollPlayer } from '@mg/engine';
 import type { Project } from '@mg/schema';
 import { useProject } from '../../store/selectors';
 import { useDocument } from '../../store/documentStore';
@@ -25,6 +25,9 @@ export function Canvas() {
   const mode = useUi((s) => s.mode);
   const tool = useUi((s) => s.tool);
   const editingTextId = useUi((s) => s.editingTextId);
+  const poseEdit = useUi((s) => s.poseEdit);
+  const selectedIds = useUi((s) => s.selectedIds);
+  const playerRef = useRef<ScrollPlayer | null>(null);
 
   useLayoutEffect(() => {
     const scroller = scrollerRef.current!;
@@ -34,6 +37,7 @@ export function Canvas() {
     const fit = () => {
       view.setViewport(scroller.clientWidth, scroller.clientHeight);
       restorePendingScroll();
+      playerRef.current?.refresh();
       notifyCanvasChanged();
     };
     fit();
@@ -59,10 +63,26 @@ export function Canvas() {
   useLayoutEffect(() => {
     const view = viewRef.current;
     if (!view || !project) return;
-    view.update(project, { invisibleIds: editingTextId ? new Set([editingTextId]) : undefined });
+    view.update(project, {
+      invisibleIds: editingTextId ? new Set([editingTextId]) : undefined,
+      posedIds: mode === 'edit' && poseEdit ? new Set(selectedIds) : undefined,
+    });
     syncTextHeights(project, view);
     notifyCanvasChanged();
-  }, [project, editingTextId]);
+  }, [project, editingTextId, mode, poseEdit, selectedIds]);
+
+  // Preview plays the scroll behaviors; leaving it puts every element back in its normal pose.
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    const scroller = scrollerRef.current;
+    if (mode !== 'preview' || !view || !scroller || !project) return;
+    const player = createScrollPlayer(view, project, { scroller, reducedMotion: prefersReducedMotion() });
+    playerRef.current = player;
+    return () => {
+      playerRef.current = null;
+      player.destroy();
+    };
+  }, [mode, project]);
 
   useEffect(() => {
     if (mode === 'preview') scrollerRef.current?.focus();

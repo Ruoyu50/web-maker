@@ -30,6 +30,35 @@ describe('createPageView', () => {
     expect(view.stageNode(p.sections[1]!.id)!.style.height).toBe('1800px');
   });
 
+  it('a pinned section is a tall wrapper around a one-screen sticky frame', () => {
+    const view = createPageView(document.createElement('div'));
+    const p = project();
+    Object.assign(p.sections[1]!, { pin: 2 });
+    view.update(p);
+    const id = p.sections[1]!.id;
+    const frame = view.stageNode(id)!.parentElement!;
+    expect(view.sectionNode(id)!.style.height).toBe('calc(var(--mg-vh) * 3)');
+    expect(frame.style.height).toBe('calc(var(--mg-vh) * 1)');
+    expect(frame.classList.contains('mg-frame--pinned')).toBe(true);
+    expect(view.stageNode(id)!.style.height).toBe('900px');
+    // Unpinning drops the sticky class again.
+    Object.assign(p.sections[1]!, { pin: 0 });
+    view.update(structuredClone(p));
+    expect(frame.classList.contains('mg-frame--pinned')).toBe(false);
+  });
+
+  it('draws posed elements in their start pose', () => {
+    const view = createPageView(document.createElement('div'));
+    const p = project();
+    const rect = p.sections[0]!.elements[0]!;
+    rect.move = { start: { dx: -100, dy: 50, scale: 0.5, rotate: 0, opacity: 1, color: '#000000' }, from: 0, to: 1 };
+    view.update(p, { posedIds: new Set([rect.id]) });
+    const node = view.elementNode(rect.id)!;
+    expect(node.style.transform).toBe('translate(-100px, 50px) scale(0.5)');
+    view.update(structuredClone(p));
+    expect(node.style.transform).toBe('');
+  });
+
   it('renders element geometry and style, and patches nodes in place', () => {
     const host = document.createElement('div');
     const view = createPageView(host);

@@ -1,5 +1,114 @@
 # Changelog
 
+## S2 — Scroll behaviors, feels, scroll ruler
+
+### Schema — version 2 (`packages/schema/src`)
+- **Section `pin`:** screens of scrolling the section stays pinned for; 0 means not pinned.
+  - A pinned section's stage is always one screen, so `height` is ignored while pinned.
+  - It takes 1 + pin screens of the page.
+  - New helpers: `stageScreens`, `sectionScreens`, `pageMap` (where each section starts, in
+    screens).
+- **Element behaviors (`behavior.ts`):**
+  - `appear`: `{ type: none | fade | rise | pop | scale, stagger }`.
+  - `move`: `{ start: Pose, from, to }` or null.
+    - The element's own geometry is the end pose. `Pose` is
+      `{ dx, dy, scale, rotate, opacity, color }`, relative to that end pose.
+    - `from` and `to` are scroll positions in screens. 0 is the moment the section's top
+      reaches the top of the window; in a pinned section, 0 … pin is the pinned stretch.
+  - `speed`: parallax, where 1 means the element moves with the page.
+  - `feel`: `{ preset: smooth | snappy | bouncy | heavy | custom, duration, ease }`, with the
+    presets in `FEEL_PRESETS`.
+- **Migration 1 → 2:** sections get `pin: 0`. Elements get no appear, no move, speed 1 and the
+  Smooth feel. S1 projects open unchanged.
+
+### Engine — `packages/engine/src`
+- **Pinning is CSS.** A pinned `<section>` is (1 + pin) screens tall, and its one-screen
+  `.mg-frame` is `position: sticky; top: 0` (`.mg-frame--pinned`). Edit and Preview lay out
+  identically, so Tab keeps the scroll position inside a pinned section too.
+- **`motion/compose.ts`:** `composeVisual(el, { move, appear, parallax }, reduced)` turns the
+  three behavior values into one `transform` (translate, rotate, scale), one opacity and one
+  color. Behaviors therefore never overwrite each other's `transform`. Colors are mixed in RGB.
+- **`player/scrollPlayer.ts`:** `createScrollPlayer(view, project, { scroller, reducedMotion })`.
+  - **Move:** a 0→1 tween scrubbed by ScrollTrigger between `from` and `to`. The tween uses the
+    feel's ease and trails the scroll by half of its duration.
+  - **Parallax:** ScrollTrigger `onUpdate` offsets the element by (speed − 1) × its distance
+    from the middle of the window. Inside a pinned section that distance stays constant while
+    the section is pinned.
+  - **Appear:** plays once its top crosses 90% of the window, and resets once it's below the
+    window again.
+  - **Stagger:** `ScrollTrigger.batch` per section; the batch plays top-to-bottom,
+    left-to-right, 0.12 s apart.
+  - **Positions** are computed from the page map, not measured, so sticky frames and
+    transforms can't skew them.
+  - **`destroy()`** puts every element back in its normal pose.
+- **Reduced motion** (`prefers-reduced-motion: reduce`): appears become fades. Moves keep only
+  opacity and color changes. Parallax is off.
+- **`RenderOptions.posedIds`:** draws elements in their start pose. Edit mode uses it.
+
+### Editor — `apps/editor/src`
+- **Preview runs the scroll player** on the canvas (`Canvas.tsx`); leaving Preview restores
+  the static page. Edit always shows normal poses.
+- **Section panel:**
+  - "Pin while scrolling" checkbox and "Pin for N screens".
+  - Height shows "1 screen" while the section is pinned.
+  - Shortening a pin clips moves that ran past it.
+- **Element panel, "Scroll" group:**
+  - **Appear** (None/Fade/Rise/Pop/Scale) and **Stagger with others**.
+  - **Move while scrolling**, with **Set start pose** and From / To in screens.
+  - **Speed** slider (0–2×) for parallax.
+  - **Feel** (Smooth / Snappy / Bouncy / Heavy). **Advanced** shows duration and ease;
+    editing either makes the feel Custom.
+- **Set start pose:**
+  - Turning on Move gives a default start pose (200 px lower) and enters this mode.
+  - The selection is drawn in its start pose with an amber frame. A dashed outline and a line
+    show where it ends.
+  - Drag to move, corner handles to scale (uniform), outside a corner to rotate.
+  - The panel swaps to the start pose's color, opacity, scale and rotation, plus Reset start
+    and Done.
+  - Esc or Done leaves the mode. The mode stays on while you click other moving elements.
+- **Scroll ruler** (right of the canvas, Edit only):
+  - The whole page top to bottom, with each section's name and background swatch.
+  - Pinned stretches are hatched bands; moves are colored bars.
+  - Drag a bar to shift its range, or its ends to change it. Ranges snap to 0.1 screen and to
+    the pinned stretch's ends; one drag is one undo step.
+  - Clicking or dragging anywhere else jumps the page there. The window box's top edge is the
+    current scroll position.
+- **Auto-scroll:** dragging an element within 48 px of the canvas's top or bottom edge (or past
+  it) scrolls the page, and the element stays under the pointer.
+- **Section chips** stay in view while a pinned section is on screen, and say "pinned N".
+
+### Docs
+- **New `docs/CONCEPTS.md`:** learning notes in Chinese, one entry per web concept, each with
+  what it is, why the tool does it this way, a minimal example and where it lives in the code.
+  - **S2 entries:** section containers; screens and vh; sticky pinning; scroll distance as
+    the timeline; scrub; transform vs left/top; appear on enter; stagger; parallax; easing and
+    feels; reduced motion.
+- **Updated:** ARCHITECTURE and README.
+
+### Tests
+- **Vitest:**
+  - Schema: 15 (page map, move validation, v1→v2 migration).
+  - Engine: 12 (compose, pinned layout, posed rendering).
+  - Editor: 29 (default ranges, posed box, range snapping).
+- **Playwright, Chromium + WebKit (`e2e/scroll-behaviors.spec.ts`):** 5 new tests:
+  - a pinned section stays at the top while its move plays, and plays in reverse on scroll up;
+  - staggered cards pop in on enter; reduced motion keeps moves still;
+  - ruler: section names, pin band, click-to-jump, dragging a bar end, undo;
+  - panel: pin, appear + stagger, move, dragging the start pose, scale, feel preset → custom;
+  - auto-scroll while dragging near the bottom edge.
+- **Changed S1 test:** in the drop test, the drop point moved away from the canvas's bottom
+  edge, which now auto-scrolls.
+- **Totals:** 11 tests × 2 browsers, run twice: 44/44 passed.
+
+### Known gaps
+- **Feel on moves:** scrubbed moves use the feel's ease over the scroll range and trail the
+  scroll by half the duration. A "Bouncy" move overshoots at the end of its range, not in time.
+- **Start pose of several elements:** dragging moves all their start poses together. Scaling
+  and rotating apply the same factor or angle to each, around each element's own center.
+- **Panel overlap:** the floating panel can cover the dashed end-pose outline when the start
+  pose is left of it.
+- **No scroll indicator in Preview:** the ruler is Edit-only.
+
 ## S1 — Scrolling page canvas
 
 New direction: one tool for building a simple scroll-driven page. The canvas is the page, and
@@ -81,8 +190,8 @@ A new, smaller document, version 1.
 - **Small screens:** the stage is "contain"-scaled to one 1440 × 900 screen. On viewports
   narrower or taller than 16:10 the design gets letterboxed, and phones get a small page.
   There is no responsive layout.
-- **Dragging:** the page doesn't auto-scroll when you drag near the top or bottom edge, and
-  scrolling with the wheel mid-drag doesn't move the element until the pointer moves.
+- **Dragging:** the page doesn't auto-scroll when you drag near the top or bottom edge (fixed
+  in S2), and scrolling with the wheel mid-drag doesn't move the element until the pointer moves.
 - **Undo for new text:** creating a text box and typing into it are two undo steps.
 - **Not built:** projects list, align buttons, "paste in place".
 

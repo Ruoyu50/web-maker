@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PROJECT_VERSION, ProjectFormatError, createProject, migrateProject, migrations, type Migration } from '../src';
+import { PROJECT_VERSION, ProjectFormatError, createProject, createRect, migrateProject, migrations, type Migration } from '../src';
 
 describe('migrateProject', () => {
   it('accepts a current-version project unchanged', () => {
@@ -26,6 +26,16 @@ describe('migrateProject', () => {
       0: ({ title, ...raw }) => ({ ...raw, name: title, version: 1 }),
     };
     expect(migrateProject(v0, registry)).toEqual(current);
+  });
+
+  it('upgrades a v1 (S1) project: no pin, no behaviors', () => {
+    const p = createProject();
+    p.sections[0]!.elements.push(createRect({ x: 1, y: 2 }));
+    const v1 = JSON.parse(JSON.stringify(p));
+    v1.version = 1;
+    delete v1.sections[0].pin;
+    for (const key of ['appear', 'move', 'speed', 'feel']) delete v1.sections[0].elements[0][key];
+    expect(migrateProject(v1)).toEqual(p);
   });
 
   it('fails when a migration step is missing', () => {

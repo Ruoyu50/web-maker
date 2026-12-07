@@ -1,5 +1,6 @@
-import type { Project, Section } from '@mg/schema';
+import type { Element, Project, Section } from '@mg/schema';
 import { PAGE_WIDTH, stageHeight } from '@mg/schema';
+import { posedBox } from '../../model/behavior';
 import type { Box, Rect } from '../../model/geometry';
 import { getElements, selectionBounds } from '../../model/sectionOps';
 import type { HandleDir } from '../../model/transform';
@@ -8,7 +9,7 @@ import { currentSection } from '../../store/selectors';
 import { useUi } from '../../store/uiStore';
 import { FloatingPanel } from '../Panel/FloatingPanel';
 import { sectionRectOnSurface, stageRectToSurface } from './canvasGeom';
-import { startResize, startRotate } from './gestures';
+import { drawnBounds, startResize, startRotate } from './gestures';
 import { useCanvasTick } from './useCanvasTick';
 
 const HANDLES: HandleDir[] = [
@@ -40,6 +41,8 @@ export function Overlay({ project }: { project: Project }) {
   const editing = useUi((s) => s.editingTextId);
   const dragging = useUi((s) => s.dragging);
 
+  const poseEdit = useUi((s) => s.poseEdit);
+
   const section = currentSection(project, sectionId);
   const toSurface = (r: Box | Rect, sid = section?.id): Box | null => {
     const s = sid ? stageRectToSurface(sid, r) : null;
@@ -47,16 +50,20 @@ export function Overlay({ project }: { project: Project }) {
   };
 
   const selected = section ? getElements(section, selectedIds) : [];
+  // "Set start pose": moving elements are drawn (and edited) in their start pose.
+  const posed = new Set(poseEdit ? selected.filter((e) => e.move).map((e) => e.id) : []);
+  const drawn = (e: Element): Box => (posed.has(e.id) ? posedBox(e) : e);
   const hoverOwner = hoveredId ? project.sections.find((s) => s.elements.some((e) => e.id === hoveredId)) : undefined;
   const hovered = hoverOwner && !selectedIds.includes(hoveredId!) ? hoverOwner.elements.find((e) => e.id === hoveredId) : undefined;
   const single = selected.length === 1 ? selected[0] : undefined;
   const frameSource: Box | null = single
-    ? single
+    ? drawn(single)
     : section && selected.length > 1
-      ? { ...selectionBounds(section, selectedIds)!, rotation: 0 }
+      ? { ...(posed.size ? drawnBounds(section, selectedIds, posed)! : selectionBounds(section, selectedIds)!), rotation: 0 }
       : null;
   const frame = frameSource && toSurface(frameSource);
-  const handles = single?.type === 'text' ? TEXT_HANDLES : HANDLES;
+  // Start poses scale uniformly: corners only.
+  const handles = posed.size ? CORNERS : single?.type === 'text' ? TEXT_HANDLES : HANDLES;
   const sectionBand = section && sectionSelected ? sectionRectOnSurface(section.id) : null;
 
   return (
@@ -66,10 +73,18 @@ export function Overlay({ project }: { project: Project }) {
       ))}
       {sectionBand && <div className="overlay__section" data-testid="section-outline" style={boxStyle({ ...sectionBand, rotation: 0 })} />}
       {hovered && hoverOwner && <Outline box={toSurface(hovered, hoverOwner.id)} className="overlay__hover" />}
-      {selected.length > 1 && selected.map((e) => <Outline key={e.id} box={toSurface(e)} className="overlay__member" />)}
+      {selected.length > 1 && selected.map((e) => <Outline key={e.id} box={toSurface(drawn(e))} className="overlay__member" />)}
+      {selected.filter((e) => posed.has(e.id)).map((e) => (
+        <PoseGhost key={`g${e.id}`} end={toSurface(e)} start={toSurface(posedBox(e))} />
+      ))}
       {guides && section && <GuideLines section={section} xs={guides.xs} ys={guides.ys} />}
       {frame && section && (
-        <div className="overlay__frame" data-testid="selection-frame" style={boxStyle(frame)}>
+        <div className={`overlay__frame ${posed.size ? 'overlay__frame--pose' : ''}`} data-testid="selection-frame" style={boxStyle(frame)}>
+          {posed.size > 0 && (
+            <div className="overlay__pose-tag" style={{ transform: `rotate(${-frame.rotation}deg)` }}>
+              Start pose
+            </div>
+          )}
           {!editing &&
             CORNERS.map((dir) => (
               <div
@@ -121,15 +136,32 @@ export function Overlay({ project }: { project: Project }) {
   );
 }
 
+/** The end (normal) pose as a dashed outline, joined to the start pose by a line. */
+function PoseGhost({ end, start }: { end: Box | null; start: Box | null }) {
+  if (!end || !start) return null;
+  const a = { x: end.x + end.width / 2, y: end.y + end.height / 2 };
+  const b = { x: start.x + start.width / 2, y: start.y + start.height / 2 };
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+  return (
+    <>
+      <div className="overlay__ghost" data-testid="pose-ghost" style={boxStyle(end)} />
+      <div className="overlay__pose-line" style={{ left: a.x, top: a.y, width: length, transform: `rotate(${angle}deg)` }} />
+    </>
+  );
+}
+
 function SectionChip({ section, active }: { section: Section; active: boolean }) {
   const band = sectionRectOnSurface(section.id);
   if (!band) return null;
-  const screens = section.height === 1 ? '1 screen' : `${section.height} screens`;
+  const screens = section.pin > 0 ? `pinned ${section.pin}` : section.height === 1 ? '1 screen' : `${section.height} screens`;
+  // Stays in view while the section's (sticky) frame is on screen.
+  const top = Math.min(Math.max(band.y, 0), band.y + band.height - 30) + 8;
   return (
     <button
       className={`section-chip ${active ? 'section-chip--active' : ''}`}
       data-testid="section-chip"
-      style={{ left: band.x + 8, top: band.y + 8 }}
+      style={{ left: band.x + 8, top }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={() => selectSection(section.id)}
     >

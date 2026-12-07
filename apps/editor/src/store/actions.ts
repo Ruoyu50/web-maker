@@ -4,14 +4,20 @@ import {
   createRect,
   createSection,
   createText,
+  defaultFeel,
+  MAX_PIN,
+  pageMap,
   PAGE_WIDTH,
   SCREEN_HEIGHT,
   type Asset,
   type Element,
+  type FeelName,
+  type Pose,
   type Project,
   type Section,
 } from '@mg/schema';
 import type { Draft } from 'immer';
+import { defaultMove, MIN_RANGE, setRange } from '../model/behavior';
 import { copyElements, pasteElements, type ClipboardPayload } from '../model/clipboard';
 import type { Rect } from '../model/geometry';
 import { deleteElements, findSection, reorderZ, transferElements, type ZOrderOp } from '../model/sectionOps';
@@ -68,7 +74,7 @@ export function selectSection(id: string): void {
 }
 
 export function clearSelection(): void {
-  useUi.getState().set({ selectedIds: [], sectionSelected: false, editingTextId: null });
+  useUi.getState().set({ selectedIds: [], sectionSelected: false, editingTextId: null, poseEdit: false });
 }
 
 // ---------- create ----------
@@ -252,6 +258,75 @@ export function updateSection(id: string, fn: (s: Draft<Section>) => void, live 
 export function updateProject(fn: (p: Draft<Project>) => void, live = false): void {
   if (live) useDocument.getState().updateGesture(fn);
   else useDocument.getState().commit(fn);
+}
+
+// ---------- scroll behaviors ----------
+
+/** Pin a section for `pin` screens (0 = unpin). A pinned section's stage is one screen tall. */
+export function setPin(id: string, pin: number | ((old: number) => number), live = false): void {
+  updateSection(
+    id,
+    (s) => {
+      const next = typeof pin === 'function' ? pin(s.pin) : pin;
+      s.pin = Math.max(0, Math.min(MAX_PIN, Math.round(next * 2) / 2));
+      if (s.pin > 0) s.height = 1;
+      // Moves that ran over the whole old pinned stretch follow its new length.
+      for (const el of s.elements) {
+        if (el.move && s.pin > 0 && el.move.to > s.pin) el.move.to = Math.max(el.move.from + MIN_RANGE, s.pin);
+      }
+    },
+    live,
+  );
+}
+
+/** Turn "Move while scrolling" on (with a default start pose and range) or off. */
+export function setMoving(on: boolean): void {
+  const { project, section, selected } = ctx();
+  if (!project || !section) return;
+  const start = pageMap(project.sections).starts[project.sections.indexOf(section)] ?? 0;
+  editSection((s) => {
+    for (const el of s.elements) {
+      if (!selected.includes(el.id)) continue;
+      if (!on) el.move = null;
+      else if (!el.move) el.move = defaultMove(el, s, start);
+    }
+  });
+  // Turning it on goes straight to setting the start pose.
+  useUi.getState().set({ poseEdit: on });
+}
+
+/** Edit the start pose of the selected moving elements. */
+export function editStartPose(apply: (pose: Draft<Pose>, el: Draft<Element>) => void, live = false): void {
+  editSelected((el) => {
+    if (el.move) apply(el.move.start, el);
+  }, live);
+}
+
+/** Change one element's scroll range (the ruler's bar and handles). Always part of a gesture. */
+export function setMoveRange(sectionId: string, id: string, from: number, to: number, edge: 'from' | 'to' | 'both'): void {
+  const project = useDocument.getState().project;
+  const index = project?.sections.findIndex((s) => s.id === sectionId) ?? -1;
+  if (!project || index < 0) return;
+  const minFrom = -(pageMap(project.sections).starts[index] ?? 0);
+  useDocument.getState().updateGesture((p) => {
+    const s = findSection(p, sectionId);
+    const el = s.elements.find((e) => e.id === id);
+    if (el?.move) setRange(el.move, s, from, to, edge, minFrom);
+  });
+}
+
+export function setFeel(name: FeelName): void {
+  editSelected((el) => {
+    el.feel = defaultFeel(name);
+  });
+}
+
+/** Hand-edit duration or ease: the feel becomes "custom". */
+export function editFeel(apply: (feel: Draft<Element['feel']>) => void, live = false): void {
+  editSelected((el) => {
+    apply(el.feel);
+    el.feel.preset = 'custom';
+  }, live);
 }
 
 export function undo(): void {

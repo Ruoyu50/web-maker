@@ -27,6 +27,7 @@ export const PAGE_CSS = `
 .mg-page { position: relative; --mg-vh: 100vh; --mg-s: 1; }
 .mg-section { position: relative; width: 100%; }
 .mg-frame { position: relative; width: 100%; overflow: hidden; }
+.mg-frame--pinned { position: sticky; top: 0; }
 .mg-stage { position: absolute; left: 50%; top: 50%; width: ${PAGE_WIDTH}px;
   transform: translate(-50%, -50%) scale(var(--mg-s)); }
 .mg-el { position: absolute; box-sizing: border-box; transform-origin: 50% 50%; }

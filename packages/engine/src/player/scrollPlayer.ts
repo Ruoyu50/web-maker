@@ -1,0 +1,227 @@
+import { gsap } from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { pageMap, stageHeight, stageScreens, type Element, type Project, type Section } from '@mg/schema';
+import { applyMotion, composeVisual, type MotionState } from '../motion/compose';
+import type { PageView } from '../render/pageView';
+import { applyBox, applyVisual, type StyleContext } from '../render/styles';
+
+gsap.registerPlugin(ScrollTrigger);
+
+export interface ScrollPlayerOptions {
+  /** The scrolling element; omit for the window (the exported page). */
+  scroller?: HTMLElement;
+  /** prefers-reduced-motion: appears become fades, nothing moves. */
+  reducedMotion?: boolean;
+}
+
+export interface ScrollPlayer {
+  /** Re-measure after the viewport changed size. */
+  refresh(): void;
+  /** Stop everything and put every element back in its normal pose. */
+  destroy(): void;
+}
+
+/** An appear starts when the element's top crosses this fraction of the window height. */
+export const APPEAR_LINE = 0.9;
+/** Seconds between staggered appears. */
+export const STAGGER = 0.12;
+/** A scrubbed move trails the scroll by this fraction of its feel's duration. */
+const SCRUB_LAG = 0.5;
+
+interface Item {
+  el: Element;
+  section: Section;
+  sectionIndex: number;
+  node: HTMLElement;
+  state: MotionState;
+  render(): void;
+}
+
+/**
+ * Plays a project's scroll behaviors on a rendered page (the editor's Preview and the exported
+ * page run this same code). Pinning is plain CSS (sticky, see pageView); ScrollTrigger drives
+ * the scroll-linked moves (scrub), parallax and appear-on-enter.
+ *
+ * Every position is computed from the page map (section starts in screens × viewport height),
+ * not measured, so sticky frames and transforms never confuse the trigger positions.
+ */
+export function createScrollPlayer(view: PageView, project: Project, options: ScrollPlayerOptions = {}): ScrollPlayer {
+  const reduced = !!options.reducedMotion;
+  const scroller = options.scroller;
+  const map = pageMap(project.sections);
+  const vh = () => view.layout.screen;
+  const scale = () => view.layout.scale;
+  const scrollTop = () => (scroller ? scroller.scrollTop : window.scrollY);
+  const sectionTop = (i: number) => map.starts[i]! * vh();
+
+  /** Top of an element (normal pose) inside its section's frame, CSS px. */
+  const topInFrame = (item: Item, at: 'top' | 'center') => {
+    const frameH = stageScreens(item.section) * vh();
+    const stageTop = (frameH - stageHeight(item.section) * scale()) / 2;
+    return stageTop + (item.el.y + (at === 'center' ? item.el.height / 2 : 0)) * scale();
+  };
+
+  const items: Item[] = [];
+  project.sections.forEach((section, sectionIndex) => {
+    for (const el of section.elements) {
+      const hasAppear = el.appear.type !== 'none';
+      const hasParallax = el.speed !== 1 && !reduced;
+      if (!hasAppear && !el.move && !hasParallax) continue;
+      const node = view.elementNode(el.id);
+      if (!node) continue;
+      const state: MotionState = { move: el.move ? 0 : 1, appear: hasAppear ? 0 : 1, parallax: 0 };
+      const item: Item = {
+        el,
+        section,
+        sectionIndex,
+        node,
+        state,
+        render: () => applyMotion(node, el, composeVisual(el, state, reduced)),
+      };
+      items.push(item);
+    }
+  });
+
+  const triggers: ScrollTrigger[] = [];
+  const tweens: gsap.core.Animation[] = [];
+  const scrollerVars = scroller ? { scroller } : {};
+
+  for (const item of items) {
+    item.render();
+    const { el } = item;
+
+    // Move while scrolling: a 0 → 1 tween whose progress follows the scroll position.
+    if (el.move) {
+      const move = el.move;
+      const proxy = { t: 0 };
+      const tween = gsap.to(proxy, {
+        t: 1,
+        ease: reduced ? 'none' : el.feel.ease,
+        onUpdate: () => {
+          item.state.move = proxy.t;
+          item.render();
+        },
+        scrollTrigger: {
+          ...scrollerVars,
+          start: () => sectionTop(item.sectionIndex) + move.from * vh(),
+          end: () => sectionTop(item.sectionIndex) + move.to * vh(),
+          scrub: reduced ? true : Math.max(0.05, el.feel.duration * SCRUB_LAG),
+          invalidateOnRefresh: true,
+        },
+      });
+      tweens.push(tween);
+      if (tween.scrollTrigger) triggers.push(tween.scrollTrigger);
+    }
+
+    // Parallax: offset by (speed − 1) × the element's distance from the middle of the window.
+    if (el.speed !== 1 && !reduced) {
+      const update = () => {
+        const top = sectionTop(item.sectionIndex);
+        const stuck = Math.min(Math.max(scrollTop() - top, 0), item.section.pin * vh());
+        const y = top - scrollTop() + stuck + topInFrame(item, 'center');
+        item.state.parallax = ((el.speed - 1) * (y - vh() / 2)) / scale();
+        item.render();
+      };
+      triggers.push(
+        ScrollTrigger.create({
+          ...scrollerVars,
+          start: () => sectionTop(item.sectionIndex) - vh(),
+          end: () => sectionTop(item.sectionIndex) + (map.total - map.starts[item.sectionIndex]!) * vh(),
+          onUpdate: update,
+          onRefresh: update,
+        }),
+      );
+      update();
+    }
+  }
+
+  // Appear on enter. Staggered elements of one section that enter together play in turn.
+  const appearing = items.filter((i) => i.el.appear.type !== 'none');
+  const appearStart = (item: Item) => sectionTop(item.sectionIndex) + topInFrame(item, 'top') - APPEAR_LINE * vh();
+  const running = new Map<Item, gsap.core.Tween>();
+
+  const play = (item: Item, delay: number) => {
+    running.get(item)?.kill();
+    const proxy = { t: item.state.appear };
+    const tween = gsap.to(proxy, {
+      t: 1,
+      delay,
+      duration: item.el.feel.duration,
+      ease: reduced ? 'power1.out' : item.el.feel.ease,
+      onUpdate: () => {
+        item.state.appear = proxy.t;
+        item.render();
+      },
+    });
+    running.set(item, tween);
+  };
+  const reset = (item: Item) => {
+    running.get(item)?.kill();
+    running.delete(item);
+    item.state.appear = 0;
+    item.render();
+  };
+
+  const byNode = new Map(appearing.map((i) => [i.node, i]));
+  const solo = appearing.filter((i) => !i.el.appear.stagger);
+  for (const item of solo) {
+    triggers.push(
+      ScrollTrigger.create({
+        ...scrollerVars,
+        start: () => appearStart(item),
+        onEnter: () => play(item, 0),
+        onLeaveBack: () => reset(item),
+      }),
+    );
+  }
+  project.sections.forEach((_, sectionIndex) => {
+    const group = appearing.filter((i) => i.el.appear.stagger && i.sectionIndex === sectionIndex);
+    if (group.length === 0) return;
+    const enter = (nodes: globalThis.Element[]) => {
+      const batch = nodes.map((n) => byNode.get(n as HTMLElement)).filter((i): i is Item => !!i);
+      // Top to bottom, then left to right.
+      batch.sort((a, b) => a.el.y - b.el.y || a.el.x - b.el.x);
+      batch.forEach((item, k) => play(item, k * STAGGER));
+    };
+    const created = ScrollTrigger.batch(
+      group.map((i) => i.node),
+      {
+        ...scrollerVars,
+        interval: 0.1,
+        start: (self: ScrollTrigger) => appearStart(byNode.get(self.trigger as HTMLElement)!),
+        onEnter: enter,
+        onLeaveBack: (nodes) => nodes.forEach((n) => {
+          const item = byNode.get(n as HTMLElement);
+          if (item) reset(item);
+        }),
+      } as ScrollTrigger.BatchVars,
+    );
+    triggers.push(...created);
+  });
+
+  ScrollTrigger.refresh();
+  // Show the scrubbed moves at the current scroll position right away (no catch-up on entry).
+  for (const t of tweens) {
+    const st = t.scrollTrigger;
+    if (st) t.progress(st.progress);
+  }
+
+  const ctx: StyleContext = { type: project.type, assets: project.assets };
+  return {
+    refresh: () => ScrollTrigger.refresh(),
+    destroy() {
+      for (const t of triggers) t.kill();
+      for (const t of tweens) t.kill();
+      for (const t of running.values()) t.kill();
+      for (const item of items) {
+        applyBox(item.node, item.el);
+        applyVisual(item.node, item.el, ctx);
+      }
+    },
+  };
+}
+
+/** Whether the visitor asked for less motion. */
+export function prefersReducedMotion(win: Window = window): boolean {
+  return !!win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}

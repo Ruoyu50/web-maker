@@ -114,7 +114,7 @@ export function setMode(mode: Mode): void {
   const ui = useUi.getState();
   if (ui.mode === mode) return;
   if (scroller && view) pendingScreens = scroller.scrollTop / view.layout.screen;
-  ui.set({ mode, editingTextId: null, hoveredId: null, marquee: null, drawRect: null, guides: null, pagePanelOpen: false });
+  ui.set({ mode, editingTextId: null, hoveredId: null, marquee: null, drawRect: null, guides: null, pagePanelOpen: false, poseEdit: false });
 }
 
 export const toggleMode = () => setMode(useUi.getState().mode === 'edit' ? 'preview' : 'edit');

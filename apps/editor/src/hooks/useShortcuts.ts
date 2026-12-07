@@ -52,6 +52,7 @@ function handleEditKey(e: KeyboardEvent): boolean {
     case 'Escape':
       if (ui.tool !== 'move') return run(() => ui.set({ tool: 'move' }));
       if (ui.pagePanelOpen) return run(() => ui.set({ pagePanelOpen: false }));
+      if (ui.poseEdit) return run(() => ui.set({ poseEdit: false }));
       return run(() => act.clearSelection());
   }
 

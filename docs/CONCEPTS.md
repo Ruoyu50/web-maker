@@ -1,0 +1,362 @@
+# 概念笔记
+
+这份笔记写给会一点 HTML/CSS 的设计师，解释本工具用到的网页概念。每条都有四部分：
+
+- **是什么**：用大白话讲清楚，能类比 After Effects（AE）的地方就类比。
+- **为什么这样做**：本工具为什么选这种做法，以及放弃了哪种做法。
+- **最小示例**：一段不超过 15 行的代码，可以粘进一个空白 HTML 文件里试。
+- **在本项目哪里**：对应的文件和函数。
+
+每个里程碑结束时，新条目会追加在末尾。
+
+---
+
+## S2
+
+### 1. 分区就是一个 `<section>` 容器
+
+**是什么**
+网页从上往下由一块块"分区"拼成，每块是一个 `<section>` 标签，像 AE 里一个个首尾相接的预合成（precomp）。分区里的元素（圆、文字、图片）都放在分区自己的坐标系里，所以整块上下移动时，里面的东西一起走。
+
+**为什么这样做**
+- **好处：** 每个分区可以单独设置高度、背景，以及要不要"固定"。调整分区顺序也只是换一下标签的先后。
+- **放弃的做法：** 把所有元素都放进一张无限长的画布、用整页坐标定位。那样插入一个分区，下面所有元素的坐标都得跟着改。
+
+**最小示例**
+```html
+<section style="height:100vh; background:#F4F1EA; position:relative">
+  <div style="position:absolute; left:100px; top:200px">第一屏</div>
+</section>
+<section style="height:200vh; background:#D9D4C7; position:relative">
+  <div style="position:absolute; left:100px; top:200px">第二块，两屏高</div>
+</section>
+```
+
+**在本项目哪里**
+- `packages/engine/src/render/pageView.ts`：`createPageView` 里的 `sectionFor()` 创建 `<section class="mg-section">`，`renderSection()` 设置高度和背景。
+- `packages/schema/src/section.ts`：`SectionSchema` 定义分区的数据。
+
+---
+
+### 2. 一屏 = 一个视口高度（vh），舞台等比缩放
+
+**是什么**
+- `100vh` 等于浏览器窗口的高度。本工具把"一屏"定义成 1440 × 900 的设计稿，显示时整体等比缩放，塞进窗口（类似 AE 里把合成"适合窗口"）。
+- 分区的高度以"屏"为单位，比如 2 屏就是 `2 × 100vh`。
+
+**为什么这样做**
+- **好处：** 页面上所有高度都是"屏"的整数倍，所以"滚到第几屏"这个位置在任何窗口大小下都成立。按 Tab 在编辑和预览之间切换时，画布大小会变，但停在第几屏不会变。
+- **放弃的做法：** 用固定像素的页面高度。窗口一变，滚动位置就对不上了。
+
+**最小示例**
+```html
+<section style="height:100vh; overflow:hidden">
+  <div id="stage" style="width:1440px; height:900px; transform-origin:0 0">
+    设计稿永远按 1440×900 来摆
+  </div>
+</section>
+<script>
+  // 宽和高哪个先碰到窗口边就按哪个缩（"contain"）
+  const fit = () => stage.style.transform = `scale(${Math.min(innerWidth / 1440, innerHeight / 900)})`;
+  fit(); addEventListener('resize', fit);
+</script>
+```
+（本项目把算出的缩放比写进 CSS 变量 `--mg-s`，并让舞台在窗口里居中。）
+
+**在本项目哪里**
+- `packages/engine/src/render/layout.ts`：`computeLayout()` 算缩放比和一屏的像素高度。
+- `packages/engine/src/render/pageView.ts`：`setViewport()` 写入 `--mg-vh` 和 `--mg-s`。
+- `apps/editor/src/components/Canvas/canvasGeom.ts`：`setMode()` 和 `restorePendingScroll()` 按"屏"保存、恢复滚动位置。
+
+---
+
+### 3. 用 `position: sticky` 固定（外层包裹 + 内层舞台）
+
+**是什么**
+- "固定"（pin）指的是：页面继续往下滚，这个分区却停在窗口里不动，像被钉住了。
+- 做法是两层结构：
+  - **外层** `<section>` 很高，等于 1 屏加上要固定的屏数。比如固定 2 屏，外层就是 3 屏高。
+  - **内层** 舞台只有 1 屏高，设成 `position: sticky; top: 0`。外层还没滚完时，内层就贴在窗口顶部不走。
+- AE 类比：外层的高度相当于这一段的时长，内层舞台是一个固定在画面里的合成。
+
+**为什么这样做**
+- **好处：** sticky 是浏览器自带的 CSS，不用 JavaScript，滚动非常稳。编辑模式和预览模式的排版完全一样，所以按 Tab 切换时，固定段里的位置也不会跳。
+- **放弃的做法：** 用 GSAP ScrollTrigger 自带的 pin。它会在运行时插入占位元素、改元素的 `position`，编辑器的选框和吸附就得追着这些变化跑。
+
+**最小示例**
+```html
+<section style="height:300vh; background:#F4F1EA">          <!-- 外层：1 + 2 屏 -->
+  <div style="position:sticky; top:0; height:100vh">           <!-- 内层：1 屏 -->
+    <h1>我会停在这里 2 屏那么久</h1>
+  </div>
+</section>
+<section style="height:100vh; background:#111; color:#fff">下一块</section>
+```
+注意：外层和窗口之间的父元素不能有 `overflow: hidden`，否则 sticky 会失效。
+
+**在本项目哪里**
+- `packages/engine/src/render/pageView.ts`：`renderSection()` 设外层高度（`sectionScreens`）和内层高度（`stageScreens`），并切换 `mg-frame--pinned` 类。
+- `packages/engine/src/render/layout.ts`：`PAGE_CSS` 里的 `.mg-frame--pinned { position: sticky; top: 0; }`。
+- `packages/schema/src/section.ts`：`stageScreens()`、`sectionScreens()`。
+
+---
+
+### 4. "滚动距离就是时间线"，以及固定时长
+
+**是什么**
+- 在 AE 里，动画沿着时间走。在滚动网页里，动画沿着滚动距离走：往下滚 1 屏，相当于时间线往前走了 1 格。往上滚，就是倒放。
+- 所以"固定 2 屏"就相当于给这一段 2 屏长的时长，里面的动画都在这 2 屏的滚动里播完。
+- 本工具里，一个移动的起点和终点（`from` / `to`）都用"屏"做单位。0 指的是"分区顶部碰到窗口顶部"的那一刻，负数是分区还在往上滚进来的时候。
+
+**为什么这样做**
+- **好处：** 访客自己控制节奏，滚得快动画就快，停下来动画也停。右侧的滚动标尺（scroll ruler）就是这条时间线，长条就是 AE 里的图层时长条。
+- **放弃的做法：** 用秒做单位的时间线。访客往回滚的时候，秒数没有意义。
+
+**最小示例**
+```html
+<div style="height:300vh"><div id="dot" style="position:sticky; top:40vh">●</div></div>
+<script>
+  addEventListener('scroll', () => {
+    const t = Math.min(1, scrollY / (2 * innerHeight)); // 0 → 1，滚 2 屏走完
+    dot.style.transform = `translateX(${t * 600}px)`;     // 进度直接变成位置
+  });
+</script>
+```
+
+**在本项目哪里**
+- `packages/schema/src/section.ts`：`pageMap()` 算出每个分区从第几屏开始、整页共几屏。
+- `packages/schema/src/behavior.ts`：`MoveSchema` 的 `from` / `to`。
+- `apps/editor/src/components/Ruler/ScrollRuler.tsx`：`ScrollRuler` 把整页画成一条竖向时间线。
+
+---
+
+### 5. Scrub（拖动播放头）
+
+**是什么**
+- scrub 指动画的进度直接跟着滚动条走，就像在 AE 里拖播放头：往前拖往前播，往回拖往回播，不拖就停。
+- 和它相对的是"触发后自己播完"的动画（见第 7 条"进入时出现"）。
+- GSAP 里，给动画加上 `scrollTrigger: { scrub: true }` 就是 scrub。`scrub: 0.4` 表示进度会用 0.4 秒追上滚动条，滚动显得更柔和。
+
+**为什么这样做**
+- **好处：** 往上滚时自动倒放，不用另外写"倒回去"的逻辑。三个橙球往回滚会重新散开，就是因为这一点。
+- **放弃的做法：** 自己监听 `scroll` 事件算进度。缓动、追赶、窗口尺寸变化后重算，这些都得自己写。
+
+**最小示例**
+```html
+<script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
+<div style="height:300vh"><div id="ball" style="position:sticky; top:40vh; width:80px; height:80px; border-radius:50%; background:#FF5A1F"></div></div>
+<script>
+  gsap.registerPlugin(ScrollTrigger);
+  gsap.to('#ball', { x: 600, ease: 'none',
+    scrollTrigger: { start: 0, end: () => innerHeight * 2, scrub: 0.4 } });
+</script>
+```
+
+**在本项目哪里**
+- `packages/engine/src/player/scrollPlayer.ts`：`createScrollPlayer()` 里"Move while scrolling"那一段，`gsap.to(proxy, { t: 1, scrollTrigger: { start, end, scrub } })`。追赶时间是手感时长 × `SCRUB_LAG`（0.5）。
+
+---
+
+### 6. 为什么用 `transform` 而不是 `left` / `top`
+
+**是什么**
+- 两种方式都能挪动元素：
+  - 改 `left` / `top`：浏览器要重新排版（layout），算一遍"谁挤到谁"，再重画。
+  - 改 `transform: translate() scale() rotate()`：只是把已经画好的图层挪一挪、缩一缩，交给显卡合成，不需要重新排版。
+- AE 类比：`transform` 就像改图层的变换属性，`left` / `top` 像改了合成本身的布局。
+
+**为什么这样做**
+- **好处：** 滚动时每秒要更新约 60 次，用 `transform` 才流畅。
+- **规则：** 元素平时摆在哪（终点姿态）用 `left` / `top`，这个位置不会随滚动变。所有动画（出现、移动、视差）都只改 `transform`。
+- **同一个元素叠多种效果：** 本项目先把三种效果的数值合成一个 `transform`，再一次性写进去，所以它们不会互相覆盖。
+- **放弃的做法：** 动画直接改 `left` / `top`。会卡顿，而且会和编辑器里保存的位置混在一起。
+
+**最小示例**
+```html
+<div id="a" style="position:absolute; left:100px; top:100px; width:80px; height:80px; background:#FF5A1F"></div>
+<script>
+  let t = 0;
+  (function loop() {
+    t += 0.02;
+    a.style.transform = `translate(${Math.sin(t) * 200}px, 0) rotate(${t * 40}deg)`; // 不改 left/top
+    requestAnimationFrame(loop);
+  })();
+</script>
+```
+
+**在本项目哪里**
+- `packages/engine/src/motion/compose.ts`：`composeVisual()` 把"移动进度、出现进度、视差偏移"合成一个 transform 字符串，`applyMotion()` 写进元素。
+- `packages/engine/src/render/styles.ts`：`applyBox()` 用 `left` / `top` 写静态位置。
+
+---
+
+### 7. 进入视口时出现（appear on enter）
+
+**是什么**
+- 元素滚进窗口的那一刻，播放一段短动画，比如淡入、上浮、弹出、放大。和 scrub 不同，它一旦触发就按秒自己播完，不受滚动速度影响。像 AE 里给图层加一个入场预设，开始的时刻由滚动决定。
+- 本工具的规则：
+  - 元素顶边越过窗口 90% 高度的位置时开始播。
+  - 元素重新滚回窗口下方后会重置，下次进来再播一遍。
+
+**为什么这样做**
+- **好处：** 入场动画的节奏应该稳定，不该因为访客滚得快就被"拖"完。
+- **放弃的做法：** 把入场也做成 scrub。滚得慢时，元素会半透明地停在那里，看起来像坏了。
+
+**最小示例**
+```html
+<style>.card { opacity:0; transform:translateY(80px); transition:all .8s ease-out; }
+       .card.in { opacity:1; transform:none; }</style>
+<div style="height:120vh"></div>
+<div class="card">我滚进来时会浮上来</div>
+<script>
+  new IntersectionObserver(([e]) => e.isIntersecting && e.target.classList.add('in'))
+    .observe(document.querySelector('.card'));
+</script>
+```
+（本项目用的是 ScrollTrigger 的 `onEnter` / `onLeaveBack`，道理一样。）
+
+**在本项目哪里**
+- `packages/engine/src/player/scrollPlayer.ts`：
+  - `appearStart()` 算出开始播放的滚动位置，`APPEAR_LINE = 0.9`。
+  - `play()` 和 `reset()` 负责播放和重置。
+- `packages/engine/src/motion/compose.ts`：`composeVisual()` 里的 `fade` / `rise` / `pop` / `scale` 四种出现方式。
+
+---
+
+### 8. 错开（stagger）
+
+**是什么**
+同一时刻进入窗口的一组元素，不是同时出现，而是一个接一个，每个比前一个晚一点点（本工具是 0.12 秒）。这就像 AE 里把一排图层按顺序往后错开几帧（Sequence Layers）。
+
+**为什么这样做**
+- **好处：** 六张卡片同时弹出会显得生硬，错开以后就有了节奏。
+- **怎么排顺序：** ScrollTrigger 的 `batch()` 会把"差不多同时进入"的元素收成一批，本项目再按从上到下、从左到右排好顺序依次播放。
+- **放弃的做法：** 给每个元素手动设延迟。挪动卡片、加删卡片之后，延迟都得重新调。
+
+**最小示例**
+```html
+<script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
+<div style="height:110vh"></div>
+<div class="c">1</div><div class="c">2</div><div class="c">3</div>
+<script>
+  gsap.registerPlugin(ScrollTrigger);
+  gsap.set('.c', { opacity: 0, scale: 0.3 });
+  ScrollTrigger.batch('.c', { onEnter: (els) =>
+    gsap.to(els, { opacity: 1, scale: 1, stagger: 0.12, ease: 'back.out(1.7)' }) });
+</script>
+```
+
+**在本项目哪里**
+- `packages/engine/src/player/scrollPlayer.ts`：`createScrollPlayer()` 里对每个分区调用 `ScrollTrigger.batch(...)`，每个元素的延迟是 `k * STAGGER`。
+- 面板上的 "Stagger with others" 勾选框在 `apps/editor/src/components/Panel/ScrollFields.tsx` 里。
+
+---
+
+### 9. 视差（parallax）
+
+**是什么**
+- 不同元素以不同速度跟着页面走，制造前后景的纵深感。
+  - 速度 1×：和页面一起走。
+  - 小于 1×：慢一点，显得远。
+  - 大于 1×：快一点，显得近。
+- 像 AE 里 3D 摄像机平移时，远处图层移动得少、近处图层移动得多。
+- 本工具的算法：元素偏移 =（速度 − 1）×（元素离窗口中线的距离）。元素在窗口正中时偏移为 0，所以编辑时摆的位置就是它经过屏幕中央时的位置。
+
+**为什么这样做**
+- **好处：** 以窗口中线为基准，设计稿上看到的构图在页面中段一定成立，不会因为视差跑偏。
+- **放弃的做法：** 以页面顶部为基准。越往下的元素累积的偏移越大，最后会跑出它所在的分区。
+
+**最小示例**
+```html
+<div style="height:300vh; position:relative">
+  <div id="far" style="position:sticky; top:50vh">远处（0.5×）</div>
+</div>
+<script>
+  addEventListener('scroll', () => {
+    const y = far.getBoundingClientRect().top + far.offsetHeight / 2;  // 离窗口顶部
+    far.style.transform = `translateY(${(0.5 - 1) * (y - innerHeight / 2)}px)`;
+  });
+</script>
+```
+（示例只为说明公式。本项目用的是"不含视差时"的位置，所以不会越算越偏。）
+
+**在本项目哪里**
+- `packages/engine/src/player/scrollPlayer.ts`：`createScrollPlayer()` 里 "Parallax" 那段的 `update()`。
+- 面板上的 Speed 滑块在 `apps/editor/src/components/Panel/ScrollFields.tsx` 里。
+
+---
+
+### 10. 缓动（easing）和手感预设（Feel）
+
+**是什么**
+- 缓动决定动画"怎么快、怎么慢"，就是 AE 图表编辑器里的速度曲线：
+  - `linear`：匀速。
+  - `power2.out`：开头快、结尾慢慢停，类似 Easy Ease In。
+  - `back.out`：冲过头再弹回来。
+  - `power3.inOut`：两头慢中间快，显得沉。
+- 本工具把"时长 + 缓动"打包成四种手感：
+
+  | 手感 | 时长 | 缓动 |
+  |------|------|------|
+  | Smooth（顺滑） | 0.8s | `power2.out` |
+  | Snappy（干脆） | 0.4s | `power4.out` |
+  | Bouncy（弹） | 0.9s | `back.out(1.7)` |
+  | Heavy（沉） | 1.4s | `power3.inOut` |
+
+- 打开 Advanced 可以手调时长和缓动，调过以后手感会变成 Custom。
+
+**为什么这样做**
+- **好处：** 大多数时候设计师想的是"要弹一点"，而不是"三次贝塞尔 0.34, 1.56…"。预设在前，数字藏在后面。
+- **对出现动画：** 时长就是播放时长，缓动就是播放曲线。
+- **对滚动移动（scrub）：** 缓动作用在滚动进度上，时长的一半变成"追赶滚动条"的时间，所以 Heavy 会拖得更久、显得更沉。
+
+**最小示例**
+```html
+<script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+<div id="a" style="width:60px;height:60px;background:#FF5A1F;border-radius:50%"></div>
+<div id="b" style="width:60px;height:60px;background:#111;border-radius:50%"></div>
+<script>
+  gsap.to('#a', { x: 400, duration: 0.8, ease: 'power2.out' });   // Smooth
+  gsap.to('#b', { x: 400, duration: 0.9, ease: 'back.out(1.7)' }); // Bouncy：冲过头再回来
+</script>
+```
+
+**在本项目哪里**
+- `packages/schema/src/behavior.ts`：`FEEL_PRESETS`（四种手感）、`EASES`（Advanced 里可选的缓动）、`FeelSchema`。
+- `apps/editor/src/components/Panel/ScrollFields.tsx`：Feel 下拉框和 Advanced。
+- `packages/engine/src/player/scrollPlayer.ts`：`play()` 用手感播出现动画；移动段用 `ease` 和 `SCRUB_LAG`。
+
+---
+
+### 11. 减少动态效果（prefers-reduced-motion）
+
+**是什么**
+有些人看到大幅度的移动、缩放会头晕，他们会在系统设置里打开"减少动态效果"。网页可以用 CSS 或 JS 读到这个设置，然后收敛动画。
+
+**为什么这样做**
+- **本工具的规则：**
+  - 出现动画一律改成淡入。
+  - 滚动移动只保留透明度和颜色的变化，不再位移、缩放、旋转。
+  - 视差关闭。
+  - 固定（sticky）照常，因为它不是动画。
+- **好处：** 内容和信息层次都还在，只是不晃。
+- **放弃的做法：** 直接关掉所有效果。那样"标题切换"这种靠淡入淡出表达的内容就丢了。
+
+**最小示例**
+```html
+<style>
+  .rise { animation: rise .8s ease-out both; }
+  @keyframes rise { from { opacity:0; transform:translateY(80px) } }
+  @media (prefers-reduced-motion: reduce) {
+    .rise { animation-name: fade; }
+    @keyframes fade { from { opacity:0 } }
+  }
+</style>
+<h1 class="rise">Hello</h1>
+```
+
+**在本项目哪里**
+- `packages/engine/src/player/scrollPlayer.ts`：`prefersReducedMotion()` 读取系统设置。
+- `packages/engine/src/motion/compose.ts`：`composeVisual(el, state, reduced)` 里 `reduced` 为真时的分支。

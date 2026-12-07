@@ -30,17 +30,32 @@ Projects autosave to the browser's IndexedDB; the last edited project opens on l
   - Drag to move, use the handles to resize or rotate, and double-click text to edit it.
   - Things snap to the section's edges and center and to other elements; hold ⌘ to turn
     snapping off.
-  - Drop an element on another section to move it there.
+  - Drop an element on another section to move it there. Drag near the top or bottom edge and
+    the page scrolls along.
 - **Style:** the small panel next to the selection sets colors from the page palette, corner
   radius, text style (H1 / H2 / Body), align and opacity. **Page** in the top bar sets the font,
   the three type sizes and the palette.
+- **Scroll behaviors:**
+  - **Pin:** in the section panel, tick **Pin while scrolling** and set how many screens it
+    stays.
+  - **Appear:** in the element panel's **Scroll** group: Fade, Rise, Pop or Scale as the
+    element comes into view. **Stagger with others** makes elements that enter together
+    appear one after another.
+  - **Move while scrolling:** the element's normal position is where it ends. **Set start
+    pose** lets you drag, scale (corners), rotate and recolor it into where it starts.
+  - **Speed:** parallax. Below 1× the element lags (feels far); above 1× it runs ahead.
+  - **Feel:** Smooth / Snappy / Bouncy / Heavy. **Advanced** shows duration and ease.
+- **Scroll ruler** (right side): the whole page with section names, pinned stretches and one bar
+  per move. Drag a bar or its ends to change when the move happens. Click anywhere on it to
+  jump there.
 - **Preview:** press **Tab** (or the Preview button) to hide all editing UI and scroll the page
-  as a visitor would. **Tab** or **Esc** returns to Edit at the same place.
+  as a visitor would, with all behaviors playing. **Tab** or **Esc** returns to Edit at the
+  same place.
 - **Shortcuts:** ⌘Z / ⇧⌘Z undo/redo, ⌘D duplicate, ⌘C / ⌘X / ⌘V, ⌫ delete, arrows nudge
   (⇧ ×10), ⌘[ / ⌘] stacking.
 
-Scroll behaviors (pin, appear, move while scrolling), the scroll ruler and export arrive in S2
-and S3.
+Export and the sample project arrive in S3. Learning notes (in Chinese) on the web concepts the
+tool uses: [docs/CONCEPTS.md](docs/CONCEPTS.md).
 
 ## Test
 
@@ -55,7 +70,7 @@ pnpm test:e2e       # Playwright in Chromium and WebKit (starts the dev server)
 
 ```
 packages/schema   data model, validation, migrations
-packages/engine   page renderer (and from S2 the scroll behaviors); shared by editor and export
+packages/engine   page renderer and scroll behaviors (GSAP ScrollTrigger); shared by editor and export
 apps/editor       React editor
 e2e/              Playwright tests
 docs/             architecture and changelog

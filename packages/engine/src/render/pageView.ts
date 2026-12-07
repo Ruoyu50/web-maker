@@ -1,4 +1,5 @@
-import { stageHeight, type Element, type Project, type Section } from '@mg/schema';
+import { sectionScreens, stageHeight, stageScreens, type Element, type Project, type Section } from '@mg/schema';
+import { applyMotion, composeVisual } from '../motion/compose';
 import { applyBox, applyVisual, type StyleContext } from './styles';
 import { computeLayout, injectPageCss, type PageLayout } from './layout';
 
@@ -8,6 +9,8 @@ export const ELEMENT_ID_ATTR = 'data-mg-el';
 export interface RenderOptions {
   /** Rendered but visually suppressed (e.g. text being edited in an overlay). */
   invisibleIds?: ReadonlySet<string>;
+  /** Drawn in their "Move while scrolling" start pose instead of their normal pose. */
+  posedIds?: ReadonlySet<string>;
 }
 
 /**
@@ -80,14 +83,18 @@ export function createPageView(host: HTMLElement): PageView {
   function renderSection(s: Section, ctx: StyleContext, options: RenderOptions): HTMLElement {
     const entry = sectionFor(s.id);
     entry.section.style.background = s.background;
-    entry.section.style.height = `calc(var(--mg-vh) * ${s.height})`;
-    entry.frame.style.height = `calc(var(--mg-vh) * ${s.height})`;
+    // A pinned section is a tall wrapper (1 + pin screens) whose one-screen frame sticks to
+    // the top of the window while the wrapper scrolls past.
+    entry.section.style.height = `calc(var(--mg-vh) * ${sectionScreens(s)})`;
+    entry.frame.style.height = `calc(var(--mg-vh) * ${stageScreens(s)})`;
+    entry.frame.classList.toggle('mg-frame--pinned', s.pin > 0);
     entry.stage.style.height = `${stageHeight(s)}px`;
     const children: HTMLElement[] = [];
     for (const el of s.elements) {
       const node = nodeFor(el);
       applyBox(node, el);
       applyVisual(node, el, ctx);
+      if (el.move && options.posedIds?.has(el.id)) applyMotion(node, el, composeVisual(el, { move: 0, appear: 1, parallax: 0 }));
       node.style.visibility = options.invisibleIds?.has(el.id) ? 'hidden' : '';
       children.push(node);
     }

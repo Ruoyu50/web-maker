@@ -9,6 +9,7 @@
   --accent: #0d99ff;
   --accent-soft: rgba(13, 153, 255, 0.18);
   --danger: #f24822;
+  --pose: #ffb020;
   --radius: 4px;
   font-family: Inter, system-ui, -apple-system, sans-serif;
   font-size: 12px;
@@ -29,6 +30,8 @@ kbd {
 /* ---------- layout ---------- */
 .app { display: grid; grid-template-rows: 44px 1fr; height: 100%; }
 .app--preview { grid-template-rows: 1fr; }
+.workspace { display: flex; min-height: 0; }
+.workspace > .canvas { flex: 1; min-width: 0; }
 
 /* ---------- shared controls ---------- */
 .btn {
@@ -93,6 +96,14 @@ kbd {
 }
 .overlay__handle--edge { opacity: 0; width: 10px; height: 10px; margin: -5px 0 0 -5px; }
 .overlay__rotate { position: absolute; width: 18px; height: 18px; pointer-events: auto; cursor: alias; }
+.overlay__frame--pose { outline: 2px solid var(--pose); }
+.overlay__frame--pose .overlay__handle { border-color: var(--pose); }
+.overlay__pose-tag {
+  position: absolute; left: 0; bottom: calc(100% + 4px); white-space: nowrap; transform-origin: 0 100%;
+  background: var(--pose); color: #111; font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 2px;
+}
+.overlay__ghost { outline: 1px dashed var(--pose); }
+.overlay__pose-line { height: 0; border-top: 1px dashed var(--pose); transform-origin: 0 0; }
 .overlay__size {
   position: absolute; left: 50%; top: calc(100% + 6px); white-space: nowrap;
   background: var(--accent); color: #fff; font-size: 10px; padding: 1px 4px; border-radius: 2px;
@@ -120,7 +131,7 @@ kbd {
 
 /* ---------- floating panels ---------- */
 .floating-panel, .page-panel {
-  position: absolute; pointer-events: auto; z-index: 4;
+  position: absolute; pointer-events: auto; z-index: 4; max-height: calc(100% - 16px); overflow-y: auto;
   display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
@@ -163,3 +174,46 @@ kbd {
 .segmented { flex: 1; display: flex; gap: 2px; background: var(--bg); padding: 2px; border-radius: var(--radius); }
 .segmented__btn { flex: 1; border: 0; background: none; height: 22px; border-radius: 3px; color: var(--text-dim); }
 .segmented__btn--on { background: var(--panel-2); color: var(--text); }
+.field--check { gap: 8px; cursor: pointer; }
+.field--check input { margin: 0; accent-color: var(--accent); }
+.field__static { color: var(--text-dim); padding: 0 6px; }
+.field__slider { flex: 1; min-width: 0; accent-color: var(--accent); }
+.field__readout { width: 36px; text-align: right; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.field-row { display: flex; gap: 6px; }
+.field-row .field__label { width: auto; }
+.field-row .field { flex: 1; }
+.panel-group { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.panel-group__title { font-weight: 600; color: var(--text-dim); text-transform: uppercase; font-size: 10px; letter-spacing: 0.06em; }
+.panel-group--pose { border-top: 0; padding-top: 0; }
+.pose-toggle {
+  height: 26px; border-radius: var(--radius); border: 1px dashed var(--pose); background: transparent; color: var(--pose);
+}
+.pose-toggle--on { background: var(--pose); color: #111; border-style: solid; }
+.floating-panel__actions .pose-done { margin-left: auto; background: var(--pose); color: #111; border-color: var(--pose); }
+.advanced summary { cursor: pointer; color: var(--text-dim); margin-bottom: 6px; }
+.advanced[open] { display: flex; flex-direction: column; gap: 8px; }
+
+/* ---------- scroll ruler ---------- */
+.ruler { flex: none; width: 168px; background: var(--panel); border-left: 1px solid var(--line); padding: 10px 8px; user-select: none; }
+.ruler__track { position: relative; height: 100%; cursor: pointer; }
+.ruler__track > div > div, .ruler__view { position: absolute; }
+.ruler__section { left: 0; right: 0; border-top: 1px solid var(--line); display: flex; gap: 6px; padding-top: 3px; overflow: hidden; }
+.ruler__swatch { flex: none; width: 6px; align-self: stretch; margin-bottom: 1px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15); }
+.ruler__name { position: relative; z-index: 1; align-self: flex-start; background: var(--panel); padding-right: 3px; font-size: 11px; line-height: 1.2; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 78px; }
+.ruler__pin {
+  left: 12px; width: 74px; border-radius: 2px; pointer-events: none;
+  background: repeating-linear-gradient(135deg, rgba(255, 90, 31, 0.35) 0 4px, transparent 4px 8px);
+  font-size: 10px; color: #ffb08f;
+}
+.ruler__pin span { position: absolute; left: 4px; bottom: 2px; background: var(--panel); padding: 0 3px; border-radius: 2px; }
+.ruler__bar { width: 7px; min-height: 4px; border-radius: 4px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); cursor: grab; }
+.ruler__bar--selected { box-shadow: 0 0 0 2px var(--accent); z-index: 1; }
+.ruler__handle { position: absolute; left: -4px; width: 15px; height: 8px; cursor: ns-resize; opacity: 0; }
+.ruler__handle::after { content: ''; position: absolute; left: 2px; right: 2px; top: 3px; height: 2px; background: #fff; border-radius: 1px; }
+.ruler__handle--from { top: -4px; }
+.ruler__handle--to { bottom: -4px; }
+.ruler__bar:hover .ruler__handle, .ruler__bar--selected .ruler__handle { opacity: 1; }
+.ruler__view {
+  left: -4px; right: -4px; border: 1px solid rgba(13, 153, 255, 0.9); border-top-width: 2px; border-radius: 3px;
+  background: rgba(13, 153, 255, 0.1); pointer-events: none;
+}
