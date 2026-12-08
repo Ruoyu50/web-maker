@@ -1,0 +1,61 @@
+# Builds the editor and publishes it to GitHub Pages:
+#   https://ruoyu50.github.io/web-maker/             the editor
+#   https://ruoyu50.github.io/web-maker/sample.html  the exported "Three Orange Balls" sample
+name: Deploy editor to GitHub Pages
+
+on:
+  push:
+    branches: [scroll-mvp]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer push replaces a queued one, a running one finishes.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build the editor
+        run: pnpm build # tsc + vite build of apps/editor
+        env:
+          MG_BASE: /${{ github.event.repository.name }}/
+
+      - name: Add the exported sample as /sample.html
+        run: cp samples/three-orange-balls.html apps/editor/dist/sample.html
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/editor/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
