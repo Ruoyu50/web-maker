@@ -6,6 +6,7 @@ import {
   createText,
   defaultFeel,
   MAX_PIN,
+  OVERSHOOT_EASES,
   pageMap,
   PAGE_WIDTH,
   SCREEN_HEIGHT,
@@ -17,11 +18,12 @@ import {
   type Section,
 } from '@mg/schema';
 import type { Draft } from 'immer';
-import { defaultMove, MIN_RANGE, setRange } from '../model/behavior';
+import { defaultFadeOut, defaultMove, MIN_RANGE, setRange } from '../model/behavior';
 import { copyElements, pasteElements, type ClipboardPayload } from '../model/clipboard';
 import type { Rect } from '../model/geometry';
 import { deleteElements, findSection, reorderZ, transferElements, type ZOrderOp } from '../model/sectionOps';
 import { moveElements } from '../model/transform';
+import { createSampleProject } from '../sample/threeOrangeBalls';
 import { useDocument } from './documentStore';
 import { currentSection } from './selectors';
 import { useUi } from './uiStore';
@@ -244,6 +246,32 @@ export function moveSection(id: string, delta: -1 | 1): void {
   });
 }
 
+/** Put a section at another place in the page (dragging its name on the ruler). One undo step. */
+export function reorderSection(id: string, toIndex: number): void {
+  useDocument.getState().commit((p) => {
+    const from = p.sections.findIndex((s) => s.id === id);
+    const to = Math.max(0, Math.min(p.sections.length - 1, toIndex));
+    if (from < 0 || from === to) return;
+    const [moved] = p.sections.splice(from, 1);
+    p.sections.splice(to, 0, moved!);
+  });
+}
+
+/** Open the "Three Orange Balls" sample as a new project (the current one stays saved). */
+export function openSample(): Project {
+  const project = createSampleProject(true);
+  useDocument.getState().load(project);
+  useUi.getState().set({
+    sectionId: project.sections[0]!.id,
+    selectedIds: [],
+    sectionSelected: false,
+    editingTextId: null,
+    poseEdit: false,
+    tool: 'move',
+  });
+  return project;
+}
+
 /** Change a section's own properties. `live` joins the current gesture. */
 export function updateSection(id: string, fn: (s: Draft<Section>) => void, live = false): void {
   const recipe = (p: Draft<Project>) => {
@@ -279,20 +307,42 @@ export function setPin(id: string, pin: number | ((old: number) => number), live
   );
 }
 
-/** Turn "Move while scrolling" on (with a default start pose and range) or off. */
+/** Where the current section starts on the page, in screens. */
+function currentSectionStart(): number {
+  const { project, section } = ctx();
+  if (!project || !section) return 0;
+  return pageMap(project.sections).starts[project.sections.indexOf(section)] ?? 0;
+}
+
+/**
+ * Turn "Move while scrolling" on (with a default start pose and range) or off. A move can't
+ * overshoot, so a Bouncy (or overshooting custom) feel becomes Smooth.
+ */
 export function setMoving(on: boolean): void {
-  const { project, section, selected } = ctx();
+  const { project, section } = ctx();
   if (!project || !section) return;
-  const start = pageMap(project.sections).starts[project.sections.indexOf(section)] ?? 0;
-  editSection((s) => {
-    for (const el of s.elements) {
-      if (!selected.includes(el.id)) continue;
-      if (!on) el.move = null;
-      else if (!el.move) el.move = defaultMove(el, s, start);
+  const start = currentSectionStart();
+  editSelected((el) => {
+    if (!on) {
+      el.move = null;
+      return;
     }
+    if (!el.move) el.move = defaultMove(el, section, start);
+    if (OVERSHOOT_EASES.includes(el.feel.ease)) el.feel = defaultFeel('smooth');
   });
   // Turning it on goes straight to setting the start pose.
   useUi.getState().set({ poseEdit: on });
+}
+
+/** "Fade out after": on (at a sensible point) or off. */
+export function setFadingOut(on: boolean): void {
+  const { section } = ctx();
+  if (!section) return;
+  const start = currentSectionStart();
+  editSelected((el) => {
+    if (!on) el.appear.fadeOut = null;
+    else if (el.appear.fadeOut === null) el.appear.fadeOut = defaultFadeOut(el, section, start);
+  });
 }
 
 /** Edit the start pose of the selected moving elements. */

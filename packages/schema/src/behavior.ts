@@ -1,20 +1,26 @@
 import { z } from 'zod';
 import { ColorSchema } from './common';
+import { APPEAR_TYPES, EASES, FEEL_PRESETS, FEELS, MAX_SPEED, MIN_SPEED, type FeelName } from './motion';
 
 /*
  * Scroll behaviors of an element. Three ideas only:
- * - appear: plays once when the element scrolls into view (time-based, uses the feel);
+ * - appear: plays when the element scrolls into view (time-based, uses the feel), and can fade
+ *   it out again after a scroll position;
  * - move: scrubbed by the scroll position between `from` and `to` (start pose → normal pose);
  * - speed: parallax, 1 = moves with the page.
  */
 
-export const APPEAR_TYPES = ['none', 'fade', 'rise', 'pop', 'scale'] as const;
-export type AppearType = (typeof APPEAR_TYPES)[number];
+// The names and presets (APPEAR_TYPES, FEELS, EASES, FEEL_PRESETS, …) are in motion.ts.
 
 export const AppearSchema = z.object({
   type: z.enum(APPEAR_TYPES),
   /** Appear one after another with the other staggered elements that enter together. */
   stagger: z.boolean(),
+  /**
+   * "Fade out after": a scroll position (screens into the section, like a move's `from`) after
+   * which the element fades out; it fades back in when scrolling back above it. null = stays.
+   */
+  fadeOut: z.number().nullable(),
 });
 export type Appear = z.infer<typeof AppearSchema>;
 
@@ -43,32 +49,6 @@ export const MoveSchema = z
   .refine((m) => m.to > m.from, { message: 'Move must end after it starts', path: ['to'] });
 export type Move = z.infer<typeof MoveSchema>;
 
-export const FEELS = ['smooth', 'snappy', 'bouncy', 'heavy'] as const;
-export type FeelName = (typeof FEELS)[number];
-
-/** GSAP ease names offered under "Advanced". */
-export const EASES = [
-  'linear',
-  'power1.out',
-  'power2.out',
-  'power3.out',
-  'power4.out',
-  'expo.out',
-  'power2.inOut',
-  'power3.inOut',
-  'back.out(1.7)',
-  'elastic.out(1,0.5)',
-] as const;
-export type EaseName = (typeof EASES)[number];
-
-/** Duration (seconds, for Appear) and ease. Scrubbed moves use the ease and lag by part of the duration. */
-export const FEEL_PRESETS: Record<FeelName, { duration: number; ease: EaseName }> = {
-  smooth: { duration: 0.8, ease: 'power2.out' },
-  snappy: { duration: 0.4, ease: 'power4.out' },
-  bouncy: { duration: 0.9, ease: 'back.out(1.7)' },
-  heavy: { duration: 1.4, ease: 'power3.inOut' },
-};
-
 export const FeelSchema = z.object({
   /** "custom" once duration or ease is edited by hand. */
   preset: z.enum([...FEELS, 'custom']),
@@ -76,9 +56,6 @@ export const FeelSchema = z.object({
   ease: z.enum(EASES),
 });
 export type Feel = z.infer<typeof FeelSchema>;
-
-export const MIN_SPEED = 0;
-export const MAX_SPEED = 2;
 
 export const BehaviorFields = {
   appear: AppearSchema,
@@ -94,7 +71,7 @@ export function defaultFeel(name: FeelName = 'smooth'): Feel {
 
 export function defaultBehavior() {
   return {
-    appear: { type: 'none', stagger: false } as Appear,
+    appear: { type: 'none', stagger: false, fadeOut: null } as Appear,
     move: null as Move | null,
     speed: 1,
     feel: defaultFeel(),

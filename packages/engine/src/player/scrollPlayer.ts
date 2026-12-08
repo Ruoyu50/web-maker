@@ -1,9 +1,10 @@
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { pageMap, stageHeight, stageScreens, type Element, type Project, type Section } from '@mg/schema';
+import { pageMap, scrubEase, type Element, type Project, type Section } from '@mg/schema';
 import { applyMotion, composeVisual, type MotionState } from '../motion/compose';
 import type { PageView } from '../render/pageView';
 import { applyBox, applyVisual, type StyleContext } from '../render/styles';
+import { APPEAR_LINE, elementInFrame } from './positions';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -21,8 +22,6 @@ export interface ScrollPlayer {
   destroy(): void;
 }
 
-/** An appear starts when the element's top crosses this fraction of the window height. */
-export const APPEAR_LINE = 0.9;
 /** Seconds between staggered appears. */
 export const STAGGER = 0.12;
 /** A scrubbed move trails the scroll by this fraction of its feel's duration. */
@@ -53,23 +52,21 @@ export function createScrollPlayer(view: PageView, project: Project, options: Sc
   const scale = () => view.layout.scale;
   const scrollTop = () => (scroller ? scroller.scrollTop : window.scrollY);
   const sectionTop = (i: number) => map.starts[i]! * vh();
+  /** Never "past the end": appear and fade-out triggers stay active down to the bottom. */
+  const pageEnd = () => ScrollTrigger.maxScroll(scroller ?? window) + 1;
 
   /** Top of an element (normal pose) inside its section's frame, CSS px. */
-  const topInFrame = (item: Item, at: 'top' | 'center') => {
-    const frameH = stageScreens(item.section) * vh();
-    const stageTop = (frameH - stageHeight(item.section) * scale()) / 2;
-    return stageTop + (item.el.y + (at === 'center' ? item.el.height / 2 : 0)) * scale();
-  };
+  const topInFrame = (item: Item, at: 'top' | 'center') => elementInFrame(item.section, item.el, view.layout, at);
 
   const items: Item[] = [];
   project.sections.forEach((section, sectionIndex) => {
     for (const el of section.elements) {
       const hasAppear = el.appear.type !== 'none';
       const hasParallax = el.speed !== 1 && !reduced;
-      if (!hasAppear && !el.move && !hasParallax) continue;
+      if (!hasAppear && !el.move && !hasParallax && el.appear.fadeOut === null) continue;
       const node = view.elementNode(el.id);
       if (!node) continue;
-      const state: MotionState = { move: el.move ? 0 : 1, appear: hasAppear ? 0 : 1, parallax: 0 };
+      const state: MotionState = { move: el.move ? 0 : 1, appear: hasAppear ? 0 : 1, parallax: 0, out: 0 };
       const item: Item = {
         el,
         section,
@@ -91,12 +88,13 @@ export function createScrollPlayer(view: PageView, project: Project, options: Sc
     const { el } = item;
 
     // Move while scrolling: a 0 → 1 tween whose progress follows the scroll position.
+    // (Overshooting eases would leave it past its end pose, so they are swapped out.)
     if (el.move) {
       const move = el.move;
       const proxy = { t: 0 };
       const tween = gsap.to(proxy, {
         t: 1,
-        ease: reduced ? 'none' : el.feel.ease,
+        ease: reduced ? 'none' : scrubEase(el.feel.ease),
         onUpdate: () => {
           item.state.move = proxy.t;
           item.render();
@@ -169,6 +167,7 @@ export function createScrollPlayer(view: PageView, project: Project, options: Sc
       ScrollTrigger.create({
         ...scrollerVars,
         start: () => appearStart(item),
+        end: pageEnd,
         onEnter: () => play(item, 0),
         onLeaveBack: () => reset(item),
       }),
@@ -189,6 +188,7 @@ export function createScrollPlayer(view: PageView, project: Project, options: Sc
         ...scrollerVars,
         interval: 0.1,
         start: (self: ScrollTrigger) => appearStart(byNode.get(self.trigger as HTMLElement)!),
+        end: pageEnd,
         onEnter: enter,
         onLeaveBack: (nodes) => nodes.forEach((n) => {
           const item = byNode.get(n as HTMLElement);
@@ -199,11 +199,50 @@ export function createScrollPlayer(view: PageView, project: Project, options: Sc
     triggers.push(...created);
   });
 
+  // Fade out after a scroll position; fade back in above it. Time-based, like Appear.
+  const fading = items.filter((i) => i.el.appear.fadeOut !== null);
+  const fadeStart = (item: Item) => sectionTop(item.sectionIndex) + item.el.appear.fadeOut! * vh();
+  const outTweens = new Map<Item, gsap.core.Tween>();
+  const fadeTo = (item: Item, target: 0 | 1) => {
+    outTweens.get(item)?.kill();
+    const proxy = { t: item.state.out };
+    outTweens.set(
+      item,
+      gsap.to(proxy, {
+        t: target,
+        duration: item.el.feel.duration,
+        ease: reduced ? 'power1.out' : item.el.feel.ease,
+        onUpdate: () => {
+          item.state.out = proxy.t;
+          item.render();
+        },
+      }),
+    );
+  };
+  for (const item of fading) {
+    triggers.push(
+      ScrollTrigger.create({
+        ...scrollerVars,
+        start: () => fadeStart(item),
+        end: pageEnd,
+        onEnter: () => fadeTo(item, 1),
+        onLeaveBack: () => fadeTo(item, 0),
+      }),
+    );
+  }
+
   ScrollTrigger.refresh();
   // Show the scrubbed moves at the current scroll position right away (no catch-up on entry).
   for (const t of tweens) {
     const st = t.scrollTrigger;
     if (st) t.progress(st.progress);
+  }
+  // Likewise, whatever already faded out above the current position is simply gone.
+  for (const item of fading) {
+    if (scrollTop() < fadeStart(item)) continue;
+    outTweens.get(item)?.kill();
+    item.state.out = 1;
+    item.render();
   }
 
   const ctx: StyleContext = { type: project.type, assets: project.assets };
@@ -213,6 +252,7 @@ export function createScrollPlayer(view: PageView, project: Project, options: Sc
       for (const t of triggers) t.kill();
       for (const t of tweens) t.kill();
       for (const t of running.values()) t.kill();
+      for (const t of outTweens.values()) t.kill();
       for (const item of items) {
         applyBox(item.node, item.el);
         applyVisual(item.node, item.el, ctx);

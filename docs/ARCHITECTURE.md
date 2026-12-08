@@ -31,7 +31,7 @@ e2e/                Playwright tests (Chromium + WebKit).
 Dependency direction: `editor → engine → schema`. The engine and schema never import React or
 the editor. Workspace packages are consumed as TypeScript source.
 
-## Data model (`packages/schema/src`, version 2)
+## Data model (`packages/schema/src`, version 3)
 
 ```
 Project
@@ -46,7 +46,7 @@ Project
       ├─ name, x, y, width, height, rotation, opacity      ← the normal (= end) pose
       ├─ style: rect {fill, radius} · ellipse {fill} · text {text, role, color, align}
       │         image {assetId, fit, radius} (+ alt)
-      ├─ appear  { type: none|fade|rise|pop|scale, stagger }
+      ├─ appear  { type: none|fade|rise|pop|scale, stagger, fadeOut: screens | null }
       ├─ move    { start: {dx, dy, scale, rotate, opacity, color|null}, from, to } | null
       ├─ speed   parallax, 1 = with the page
       └─ feel    { preset: smooth|snappy|bouncy|heavy|custom, duration, ease }
@@ -65,8 +65,13 @@ Project
   copies the measured height into the model (`documentStore.amend`, no undo step) so selection
   and snapping use the real box.
 - **Z-order is array order**; there is no z field.
+- **Fade out after.** `appear.fadeOut` uses the same measure: past that point the element fades
+  out, above it it fades back in.
 - **Versioning.** `migrateProject(raw)` upgrades stored documents through the `migrations`
   registry and validates them. Storage goes through it.
+- **Zod-free parts.** `page.ts` (page geometry) and `motion.ts` (appear types, feels, eases)
+  don't import zod, and the package is `"sideEffects": false`. The exported page's runtime
+  uses only these, so the validation code stays out of the export.
 
 ## Engine (`packages/engine`)
 
@@ -94,6 +99,9 @@ the top of the window. No JavaScript is involved, so Edit and Preview lay out th
   ease; the scrub trails the scroll by half the feel's duration.
 - **Parallax:** a ScrollTrigger `onUpdate` that offsets the element by (speed − 1) × its distance
   from the middle of the window.
+- **Fade out after:** a ScrollTrigger at `fadeOut` tweens a fourth number, `out`, 0 → 1 on
+  enter and back on leave-back (time-based, the feel's duration).
+- Scrubbed moves never overshoot: `scrubEase` swaps back/elastic eases for `power2.out`.
 - **Appear:** ScrollTrigger `onEnter` plays a 0→1 tween with the feel's duration and ease;
   `onLeaveBack` resets it. Staggered elements of a section use `ScrollTrigger.batch` and play
   0.12 s apart.
@@ -108,7 +116,36 @@ page is a whole multiple of the viewport height, so a scroll position expressed 
 means the same thing at any window size. That is what lets Edit and Preview, whose canvases
 differ in size, keep the scroll position.
 
-The page CSS (`PAGE_CSS`) is injected once per document and will be inlined into the export.
+The page CSS (`PAGE_CSS`) is injected once per document; the export ships it inline.
+
+**Ghosts.** `RenderOptions.ghostIds` adds a translucent copy of an element in its start pose
+behind the stage's elements (`[data-mg-ghost]`, no element id, no pointer events). Only the
+editor asks for it.
+
+## Export (`packages/engine/src/export`, `apps/editor/build`)
+
+```
+three-orange-balls.html
+├─ <style>                          html/body reset, first section's background
+├─ <style id="mg-page-css">         PAGE_CSS
+├─ <script type="application/json"> the project (images are data URLs); "<" written as <
+└─ <script>                         runtime: engine + GSAP + ScrollTrigger, one minified IIFE
+```
+
+- `buildExportHtml(project, runtime)` (`html.ts`) assembles the file. It's pure string work, so
+  it runs in the browser (Export button) and in Node (`pnpm sample:export`).
+- `runtime.ts` is the IIFE's entry. It reads the JSON, `createPageView(document.body)`, sizes
+  one screen to the window (`clientWidth` × `innerHeight`), then runs `createScrollPlayer`
+  with the window as scroller. On resize it re-fits and refreshes; when
+  `prefers-reduced-motion` changes it restarts the player.
+- The editor gets the runtime from the `mg-page-runtime` Vite plugin
+  (`apps/editor/build/pageRuntime.ts`): `import('virtual:mg-page-runtime')` resolves to the
+  source of a separate Vite library build (format `iife`, minified, not written to disk). It
+  is cached, and rebuilt in dev when engine or schema sources change. The dynamic import keeps
+  it out of the editor's startup bundle.
+- `apps/editor/scripts/export-sample.mjs` runs the same path through Vite's `runnerImport`
+  to write `samples/three-orange-balls.html` from `src/sample/threeOrangeBalls.ts`. An e2e
+  test fails if the committed file is stale.
 
 ## Editor (`apps/editor/src`)
 
@@ -122,15 +159,20 @@ storage/      ProjectStorage interface, Dexie (IndexedDB, database `mg-scroll`),
 components/
   Canvas/     Canvas (hosts the engine page in a scroller), canvasGeom (screen ↔ stage mapping,
               mode switch with scroll keeping), gestures (move/resize/rotate/draw/marquee with
-              snapping), Overlay (selection, handles, guides, section chips), TextEditor.
+              snapping), Overlay (selection, handles, guides, section chips, motion paths),
+              PreviewGuides (G in Preview), TextEditor.
   Panel/      FloatingPanel (placed beside the selection), ElementPanel, ScrollFields (appear,
               move, speed, feel; start pose fields), SectionPanel (incl. pin), PagePanel.
-  Ruler/      ScrollRuler: page map, pinned bands, move bars with handles, click to jump.
+  Ruler/      ScrollRuler: page map, pinned bands, move bars with handles, appear dots and
+              fade-out rings, drag a name to reorder sections, click to jump; read-only in
+              Preview.
   fields/     NumberField (type or scrub), ColorField (palette swatches + custom), Segmented,
               SelectField, CheckField, SliderField.
-  TopBar/     Tools, + Section, undo/redo, Page, Preview.
+  TopBar/     Tools, + Section, undo/redo, Page, Open sample, Export, Preview.
 hooks/        useShortcuts.
-lib/          image import/compression, pointer drag helper, file picker.
+lib/          image import/compression, pointer drag helper, file picker, exportPage.
+sample/       threeOrangeBalls: the sample project, built from the data model.
+build/        (outside src) pageRuntime: the Vite plugin that bundles the export runtime.
 ```
 
 ### Canvas and overlay
@@ -152,19 +194,29 @@ engine applies it via `RenderOptions.posedIds`, and the overlay draws the posed 
 dashed outline of the end pose. Move, resize (uniform scale) and rotate gestures then write
 `move.start` instead of the geometry.
 
+**Motion path.** Otherwise a selected moving element is drawn in its end pose, and the engine
+adds its start pose as a ghost (`ghostIds`). The overlay puts a clickable dashed outline on
+the ghost and draws an SVG line from the start's center to the end's, with an arrowhead.
+Clicking the ghost turns on `poseEdit`; where it overlaps the element, it starts a normal
+move instead.
+
 ### Scroll ruler
 
 `ScrollRuler` maps the whole page (`pageMap`) onto its own height. It re-renders on every
 scroll tick. The window box's top edge marks the current scroll position, which is the same
 thing a move's `from` / `to` measure. Bars write ranges through `setMoveRange`, which snaps
-them (`model/behavior.setRange`) inside one gesture.
+them (`model/behavior.setRange`) inside one gesture. Dragging a section's name computes an
+insertion point from the section midpoints and commits `reorderSection` on drop. Appear dots
+use the engine's `appearPoint` with the canvas's current layout.
 
 ### Edit / Preview
 
 `uiStore.mode` is `edit` or `preview`. Preview removes the top bar, ruler, overlay and panels,
 so the page fills the window, and starts the scroll player; leaving Preview destroys it. `setMode` stores the scroll position in screens. After the canvas
 re-fits (`setViewport`), `restorePendingScroll` puts it back. Tab toggles the mode (not while
-typing); Esc returns to Edit.
+typing); Esc returns to Edit. In Preview, G toggles `uiStore.previewGuides`: `PreviewGuides`
+draws section start and pin-release lines over the canvas, and the read-only ruler floats over
+the page's right edge (absolutely positioned, so the canvas keeps its size).
 
 ### Undo / redo
 

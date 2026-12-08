@@ -30,7 +30,7 @@ kbd {
 /* ---------- layout ---------- */
 .app { display: grid; grid-template-rows: 44px 1fr; height: 100%; }
 .app--preview { grid-template-rows: 1fr; }
-.workspace { display: flex; min-height: 0; }
+.workspace { display: flex; min-height: 0; position: relative; }
 .workspace > .canvas { flex: 1; min-width: 0; }
 
 /* ---------- shared controls ---------- */
@@ -64,6 +64,7 @@ kbd {
 .topbar__name { font-weight: 600; max-width: 260px; }
 .topbar__save { color: var(--text-dim); font-size: 11px; }
 .topbar__save--error { color: var(--danger); }
+.topbar__notice { color: var(--text); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar__tools { display: flex; align-items: center; gap: 2px; }
 .topbar__sep { width: 1px; height: 20px; background: var(--line); margin: 0 8px; }
 .topbar__popover-host { position: relative; }
@@ -103,7 +104,13 @@ kbd {
   background: var(--pose); color: #111; font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 2px;
 }
 .overlay__ghost { outline: 1px dashed var(--pose); }
-.overlay__pose-line { height: 0; border-top: 1px dashed var(--pose); transform-origin: 0 0; }
+/* Motion path: the start-pose ghost (drawn by the engine) gets a clickable dashed outline. */
+.overlay__ghost-hit { outline: 1px dashed var(--pose); pointer-events: auto; cursor: pointer; }
+.overlay__ghost-hit:hover { outline-style: solid; background: rgba(255, 176, 32, 0.08); }
+.overlay__paths { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.overlay__path { stroke: var(--pose); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+.overlay__path-start { fill: var(--pose); }
+.overlay__arrow { fill: var(--pose); }
 .overlay__size {
   position: absolute; left: 50%; top: calc(100% + 6px); white-space: nowrap;
   background: var(--accent); color: #fff; font-size: 10px; padding: 1px 4px; border-radius: 2px;
@@ -122,12 +129,20 @@ kbd {
   background: transparent; outline: 1px solid var(--accent); white-space: pre-wrap; overflow-wrap: break-word;
 }
 
-.preview-exit {
-  position: fixed; top: 12px; right: 12px; z-index: 10; height: 28px; padding: 0 10px;
-  border-radius: 14px; border: 0; background: rgba(17, 17, 17, 0.6); color: #fff;
+.preview-controls {
+  position: fixed; top: 12px; right: 12px; z-index: 10; display: flex; align-items: center; gap: 8px;
   opacity: 0.5; transition: opacity 0.15s;
 }
-.preview-exit:hover { opacity: 1; }
+.preview-controls:hover { opacity: 1; }
+/* Keep clear of the guides' ruler. */
+.preview-controls--guides { right: 180px; }
+.preview-exit {
+  height: 28px; padding: 0 10px; border-radius: 14px; border: 0; background: rgba(17, 17, 17, 0.6); color: #fff;
+}
+.preview-hint {
+  height: 22px; padding: 0 8px; display: inline-flex; align-items: center; border-radius: 11px;
+  background: rgba(17, 17, 17, 0.45); color: #fff; font-size: 11px;
+}
 
 /* ---------- floating panels ---------- */
 .floating-panel, .page-panel {
@@ -217,3 +232,33 @@ kbd {
   left: -4px; right: -4px; border: 1px solid rgba(13, 153, 255, 0.9); border-top-width: 2px; border-radius: 3px;
   background: rgba(13, 153, 255, 0.1); pointer-events: none;
 }
+.ruler__name { max-width: 74px; border-radius: 2px; }
+.ruler__name--draggable { cursor: grab; }
+.ruler__name--draggable:hover { background: var(--panel-2); }
+.ruler__section--dragging { opacity: 0.4; }
+.ruler__insert { position: absolute; left: -4px; right: -4px; height: 2px; margin-top: -1px; background: var(--accent); border-radius: 1px; z-index: 3; pointer-events: none; }
+.ruler__drag-label {
+  position: absolute; left: 0; display: flex; gap: 6px; align-items: center; transform: translateY(-50%); z-index: 4; pointer-events: none;
+  padding: 2px 6px 2px 3px; border-radius: 3px; background: var(--panel-2); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); font-size: 11px; cursor: grabbing;
+}
+.ruler__drag-label .ruler__swatch { height: 12px; }
+.ruler__dot { width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); pointer-events: none; }
+.ruler__dot--out { background: transparent; border: 2px solid; box-shadow: none; }
+.ruler__bar--static { cursor: inherit; pointer-events: none; }
+/* Preview's guides (G): the ruler floats over the right edge of the page. */
+.ruler--overlay {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 6;
+  background: rgba(44, 44, 44, 0.88); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.ruler--overlay .ruler__name { background: transparent; }
+.ruler--overlay .ruler__pin span { background: rgba(44, 44, 44, 0.9); }
+
+/* ---------- preview guides (G) ---------- */
+.preview-guides { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2; }
+.preview-guides__line { position: absolute; left: 0; right: 0; border-top: 1px solid #2bd47d; }
+.preview-guides__line span {
+  position: absolute; left: 8px; top: 0; padding: 1px 6px; font: 11px/1.4 Inter, system-ui, sans-serif;
+  background: #2bd47d; color: #062; border-radius: 0 0 3px 3px;
+}
+.preview-guides__line--pin { border-top: 1px dashed #ff5a5a; }
+.preview-guides__line--pin span { background: #ff5a5a; color: #300; }

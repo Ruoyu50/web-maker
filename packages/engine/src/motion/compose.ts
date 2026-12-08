@@ -12,9 +12,13 @@ export interface MotionState {
   appear: number;
   /** Parallax offset in design px (vertical). */
   parallax: number;
+  /** "Fade out after": 0 = shown, 1 = faded out. Already eased. */
+  out: number;
 }
 
-export const REST: MotionState = { move: 1, appear: 1, parallax: 0 };
+export const REST: MotionState = { move: 1, appear: 1, parallax: 0, out: 0 };
+/** The start of a move, everything else at rest: what "Set start pose" and the ghost show. */
+export const START_POSE: MotionState = { move: 0, appear: 1, parallax: 0, out: 0 };
 
 export interface Visual {
   /** CSS transform in stage (design) px, '' when none. */
@@ -80,6 +84,7 @@ export function composeVisual(el: Element, state: MotionState, reduced = false):
       break;
   }
 
+  opacity *= 1 - clamp01(state.out);
   if (!reduced) ty += state.parallax;
 
   return { transform: transformString(tx, ty, rotation, scale), opacity: clamp01(opacity), color };

@@ -8,6 +8,7 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "test:e2e": "playwright test",
+    "sample:export": "pnpm --filter @mg/editor sample:export",
     "e2e:install": "playwright install chromium webkit"
   },
   "devDependencies": {

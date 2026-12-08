@@ -1,3 +1,5 @@
+export * from './page';
+export * from './motion';
 export * from './common';
 export * from './behavior';
 export * from './element';

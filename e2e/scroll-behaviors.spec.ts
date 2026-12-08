@@ -15,7 +15,7 @@ function page3(): Project {
   const grid = createSection('Grid', { height: 2, background: '#D9D4C7' });
   for (let i = 0; i < 3; i++) {
     const card = createRect({ name: `Card ${i}`, x: 120 + i * 420, y: 200, width: 360, height: 500, radius: 40 });
-    card.appear = { type: 'pop', stagger: true };
+    card.appear = { type: 'pop', stagger: true, fadeOut: null };
     grid.elements.push(card);
   }
   p.sections = [hero, gather, grid, createSection('Outro', { background: '#111111' })];
@@ -134,7 +134,7 @@ test('behaviors from the panel: pin, appear, move with a start pose, feel', asyn
   await panel.getByTestId('field-move').click();
   s = await state(page);
   const ball = s.project.sections[1]!.elements[0]!;
-  expect(ball.appear).toEqual({ type: 'pop', stagger: true });
+  expect(ball.appear).toEqual({ type: 'pop', stagger: true, fadeOut: null });
   expect(ball.move).toMatchObject({ from: 0, to: 2, start: { dx: 0, dy: 200 } });
   await expect(page.getByTestId('start-pose-fields')).toBeVisible();
   await expect(page.getByTestId('pose-ghost')).toBeVisible();
@@ -150,11 +150,13 @@ test('behaviors from the panel: pin, appear, move with a start pose, feel', asyn
   await page.keyboard.press('Enter');
   expect((await state(page)).project.sections[1]!.elements[0]!.move!.start.scale).toBe(0.5);
 
-  // Done → the normal panel; Feel = Bouncy, then a custom duration.
+  // Done → the normal panel; Feel = Heavy (a moving element isn't offered Bouncy), then a custom duration.
   await page.keyboard.press('Escape');
   await expect(panel.getByTestId('scroll-fields')).toBeVisible();
-  await panel.getByTestId('field-feel').locator('select').selectOption('bouncy');
-  expect((await state(page)).project.sections[1]!.elements[0]!.feel).toEqual({ preset: 'bouncy', duration: 0.9, ease: 'back.out(1.7)' });
+  const feel = panel.getByTestId('field-feel').locator('select');
+  await expect(feel.locator('option')).toHaveText(['Smooth', 'Snappy', 'Heavy']);
+  await feel.selectOption('heavy');
+  expect((await state(page)).project.sections[1]!.elements[0]!.feel).toEqual({ preset: 'heavy', duration: 1.4, ease: 'power3.inOut' });
   await panel.locator('summary', { hasText: 'Advanced' }).click();
   await panel.getByTestId('field-duration').locator('input').fill('2');
   await page.keyboard.press('Enter');

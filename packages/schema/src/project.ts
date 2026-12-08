@@ -4,7 +4,7 @@ import { SectionSchema } from './section';
 import { checkProjectIntegrity } from './integrity';
 
 /** Bump when the stored shape changes, and add a migration in migrate.ts. */
-export const PROJECT_VERSION = 2;
+export const PROJECT_VERSION = 3;
 
 export const TypeRoleSchema = z.object({
   /** Design pixels. */

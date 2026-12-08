@@ -45,16 +45,27 @@ Projects autosave to the browser's IndexedDB; the last edited project opens on l
     pose** lets you drag, scale (corners), rotate and recolor it into where it starts.
   - **Speed:** parallax. Below 1× the element lags (feels far); above 1× it runs ahead.
   - **Feel:** Smooth / Snappy / Bouncy / Heavy. **Advanced** shows duration and ease.
+  - **Fade out after:** fades the element out once the page has scrolled that many screens into
+    its section, and back in above that point (e.g. a caption swap).
+  - **Motion path:** a selected moving element shows its start pose as a translucent ghost
+    with a dashed arrow to where it ends. Click the ghost to edit the start pose.
 - **Scroll ruler** (right side): the whole page with section names, pinned stretches and one bar
-  per move. Drag a bar or its ends to change when the move happens. Click anywhere on it to
-  jump there.
+  per move. Drag a bar or its ends to change when the move happens. Dots mark where things
+  appear, rings where they fade out. Drag a section's name to reorder sections; click it to go
+  there. Click anywhere else to jump there.
 - **Preview:** press **Tab** (or the Preview button) to hide all editing UI and scroll the page
-  as a visitor would, with all behaviors playing. **Tab** or **Esc** returns to Edit at the
-  same place.
+  as a visitor would, with all behaviors playing. **G** shows or hides guides (section lines
+  and the ruler). **Tab** or **Esc** returns to Edit at the same place.
+- **Export:** the top bar's **Export** downloads one self-contained HTML file (page, engine,
+  GSAP and images inlined). It works offline from a double-click and respects reduced motion.
+- **Sample:** **Open sample** loads "Three Orange Balls". Its export is
+  [samples/three-orange-balls.html](samples/three-orange-balls.html); regenerate it with
+  `pnpm sample:export`.
 - **Shortcuts:** ⌘Z / ⇧⌘Z undo/redo, ⌘D duplicate, ⌘C / ⌘X / ⌘V, ⌫ delete, arrows nudge
   (⇧ ×10), ⌘[ / ⌘] stacking.
 
-Export and the sample project arrive in S3. Learning notes (in Chinese) on the web concepts the
+A step-by-step walkthrough (in Chinese) that builds the sample from an empty page:
+[docs/USER_GUIDE.md](docs/USER_GUIDE.md). Learning notes (in Chinese) on the web concepts the
 tool uses: [docs/CONCEPTS.md](docs/CONCEPTS.md).
 
 ## Test
@@ -71,7 +82,8 @@ pnpm test:e2e       # Playwright in Chromium and WebKit (starts the dev server)
 ```
 packages/schema   data model, validation, migrations
 packages/engine   page renderer and scroll behaviors (GSAP ScrollTrigger); shared by editor and export
-apps/editor       React editor
+apps/editor       React editor (build/: the export runtime's Vite plugin; scripts/: sample export)
 e2e/              Playwright tests
-docs/             architecture and changelog
+samples/          the sample page, exported
+docs/             architecture, changelog, user guide, concepts
 ```

@@ -1,7 +1,20 @@
-import { APPEAR_TYPES, EASES, FEELS, MAX_SPEED, MIN_SPEED, neutralPose, type AppearType, type Element, type FeelName, type Project } from '@mg/schema';
+import {
+  APPEAR_TYPES,
+  EASES,
+  FEELS,
+  MAX_SPEED,
+  MIN_SPEED,
+  MOVE_FEELS,
+  neutralPose,
+  OVERSHOOT_EASES,
+  type AppearType,
+  type Element,
+  type FeelName,
+  type Project,
+} from '@mg/schema';
 import { baseColor } from '@mg/engine';
 import { MIN_RANGE } from '../../model/behavior';
-import { editFeel, editSelected, editStartPose, setFeel, setMoving } from '../../store/actions';
+import { editFeel, editSelected, editStartPose, setFadingOut, setFeel, setMoving } from '../../store/actions';
 import { useUi } from '../../store/uiStore';
 import { CheckField } from '../fields/CheckField';
 import { ColorField } from '../fields/ColorField';
@@ -26,7 +39,13 @@ export function ScrollFields({ els }: { els: Element[] }) {
   const moving = shared(els, (e) => !!e.move);
   const single = els.length === 1 ? els[0] : undefined;
   const feelPreset = shared(els, (e) => e.feel.preset);
-  const showFeel = els.some((e) => e.appear.type !== 'none' || e.move);
+  const fading = shared(els, (e) => e.appear.fadeOut !== null);
+  const showFeel = els.some((e) => e.appear.type !== 'none' || e.move || e.appear.fadeOut !== null);
+  // A move follows the scroll position, so it can't overshoot: no Bouncy, no overshooting eases.
+  const anyMoving = els.some((e) => e.move);
+  const feels: readonly FeelName[] = anyMoving ? MOVE_FEELS : FEELS;
+  const eases = anyMoving ? EASES.filter((e) => !OVERSHOOT_EASES.includes(e)) : EASES;
+  const ease = shared(els, (e) => e.feel.ease);
 
   return (
     <div className="panel-group" data-testid="scroll-fields">
@@ -45,6 +64,23 @@ export function ScrollFields({ els }: { els: Element[] }) {
           value={shared(els, (e) => e.appear.stagger)}
           onChange={(v) => editSelected((e) => void (e.appear.stagger = v))}
           testId="field-stagger"
+        />
+      )}
+      <CheckField
+        label="Fade out after"
+        title="Fade out once the page has scrolled this far into the section (in screens, like a move's From); scrolling back above it fades it in again"
+        value={fading}
+        onChange={setFadingOut}
+        testId="field-fade-out"
+      />
+      {fading === true && (
+        <NumberField
+          label="After"
+          value={shared(els, (e) => e.appear.fadeOut!)}
+          step={0.1}
+          suffix="scr"
+          onChange={(f, live) => editSelected((e) => void (e.appear.fadeOut !== null && (e.appear.fadeOut = round1(f(e.appear.fadeOut)))), live)}
+          testId="field-fade-out-at"
         />
       )}
 
@@ -100,7 +136,7 @@ export function ScrollFields({ els }: { els: Element[] }) {
           <SelectField
             label="Feel"
             value={feelPreset}
-            options={[...FEELS, ...(feelPreset === 'custom' ? (['custom'] as const) : [])].map((f) => ({ value: f, label: FEEL_LABELS[f] }))}
+            options={[...feels, ...(feelPreset === 'custom' ? (['custom'] as const) : [])].map((f) => ({ value: f, label: FEEL_LABELS[f] }))}
             onChange={(v) => v !== 'custom' && setFeel(v)}
             testId="field-feel"
           />
@@ -118,12 +154,15 @@ export function ScrollFields({ els }: { els: Element[] }) {
             />
             <SelectField
               label="Ease"
-              value={shared(els, (e) => e.feel.ease)}
-              options={EASES.map((e) => ({ value: e, label: e }))}
+              value={ease}
+              options={eases.map((e) => ({ value: e, label: e }))}
               onChange={(v) => editFeel((feel) => void (feel.ease = v))}
               testId="field-ease"
             />
-            <p className="field-hint">Duration is how long an Appear plays; a move trails the scroll by half of it.</p>
+            <p className="field-hint">
+              Duration is how long an Appear or a fade-out plays; a move trails the scroll by half of it.
+              {anyMoving && ' Bouncy is for Appear only: a move follows the scroll and never overshoots.'}
+            </p>
           </details>
         </>
       )}

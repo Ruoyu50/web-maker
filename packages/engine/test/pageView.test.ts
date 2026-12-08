@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEllipse, createProject, createRect, createSection, createText, type Project } from '@mg/schema';
-import { computeLayout, createPageView } from '../src';
+import { computeLayout, createPageView, ELEMENT_ID_ATTR, GHOST_ATTR, GHOST_OPACITY } from '../src';
 
 function project(): Project {
   const p = createProject('T');
@@ -57,6 +57,24 @@ describe('createPageView', () => {
     expect(node.style.transform).toBe('translate(-100px, 50px) scale(0.5)');
     view.update(structuredClone(p));
     expect(node.style.transform).toBe('');
+  });
+
+  it('draws a translucent start-pose ghost behind everything, and removes it again', () => {
+    const view = createPageView(document.createElement('div'));
+    const p = project();
+    const rect = p.sections[0]!.elements[0]!;
+    rect.move = { start: { dx: -100, dy: 0, scale: 1, rotate: 0, opacity: 0, color: null }, from: 0, to: 1 };
+    view.update(p, { ghostIds: new Set([rect.id]) });
+    const stage = view.stageNode(p.sections[0]!.id)!;
+    const ghost = stage.firstElementChild as HTMLElement;
+    expect(ghost.getAttribute(GHOST_ATTR)).toBe(rect.id);
+    expect(ghost.hasAttribute(ELEMENT_ID_ATTR)).toBe(false);
+    expect(ghost.style.transform).toMatch(/^translate\(-100px(, 0px)?\)$/);
+    // Visible even though the start pose itself is transparent.
+    expect(ghost.style.opacity).toBe(String(GHOST_OPACITY));
+    expect(view.elementNode(rect.id)!.style.transform).toBe('');
+    view.update(structuredClone(p));
+    expect(stage.querySelector(`[${GHOST_ATTR}]`)).toBeNull();
   });
 
   it('renders element geometry and style, and patches nodes in place', () => {

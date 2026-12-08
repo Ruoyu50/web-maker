@@ -2,7 +2,8 @@ import { defaultBehavior } from './behavior';
 import { createId } from './common';
 import type { EllipseElement, ImageElement, RectElement, TextElement, TextRole } from './element';
 import { PROJECT_VERSION, type Asset, type Project, type TypeScale } from './project';
-import { PAGE_WIDTH, SCREEN_HEIGHT, type Section } from './section';
+import { PAGE_WIDTH, SCREEN_HEIGHT } from './page';
+import type { Section } from './section';
 
 /** Warm off-white, ink, orange accent, stone. */
 export const DEFAULT_PALETTE = ['#F4F1EA', '#111111', '#FF5A1F', '#D9D4C7'];

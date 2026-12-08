@@ -20,7 +20,9 @@ export function computeLayout(viewportWidth: number, viewportHeight: number): Pa
   return { scale: Math.min(w / PAGE_WIDTH, h / SCREEN_HEIGHT), screen: h };
 }
 
-const STYLE_ID = 'mg-page-css';
+/** id of the <style> holding PAGE_CSS (the exported page ships it already in place). */
+export const PAGE_CSS_ID = 'mg-page-css';
+const STYLE_ID = PAGE_CSS_ID;
 
 /** The page's CSS. Shared by the editor canvas and the exported page. */
 export const PAGE_CSS = `

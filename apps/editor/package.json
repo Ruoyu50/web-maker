@@ -8,7 +8,8 @@
     "build": "tsc --noEmit -p . && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "sample:export": "node scripts/export-sample.mjs"
   },
   "dependencies": {
     "@mg/engine": "workspace:*",

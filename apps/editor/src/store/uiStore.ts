@@ -37,6 +37,10 @@ export interface UiState {
    * rotated and recolored in their start pose. Stays on while the selection changes.
    */
   poseEdit: boolean;
+  /** Preview shows section boundaries and the scroll ruler (G). Off by default; kept for the session. */
+  previewGuides: boolean;
+  /** A short message in the top bar, e.g. the size of an export. */
+  notice: string | null;
   saveStatus: SaveStatus;
   marquee: SectionRect | null;
   drawRect: SectionRect | null;
@@ -58,6 +62,8 @@ export const useUi = create<UiState>()((set) => ({
   dragging: false,
   pagePanelOpen: false,
   poseEdit: false,
+  previewGuides: false,
+  notice: null,
   saveStatus: 'idle',
   marquee: null,
   drawRect: null,

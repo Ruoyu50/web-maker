@@ -1,0 +1,82 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createEllipse, createProject, createSection, defaultFeel, migrateProject, pageMap } from '@mg/schema';
+import { defaultFadeOut } from '../src/model/behavior';
+import { exportFileName } from '../src/lib/exportName';
+import { createSampleProject } from '../src/sample/threeOrangeBalls';
+import { reorderSection, setFadingOut, setMoving, undo } from '../src/store/actions';
+import { useDocument } from '../src/store/documentStore';
+import { useUi } from '../src/store/uiStore';
+
+describe('defaultFadeOut', () => {
+  it('is halfway through a pinned stretch, else when the middle reaches the top quarter', () => {
+    expect(defaultFadeOut(createEllipse({ y: 600 }), createSection('P', { pin: 2 }), 1)).toBe(1);
+    expect(defaultFadeOut(createEllipse({ y: 900, height: 180 }), createSection('N', { height: 2 }), 3)).toBe(0.9);
+    expect(defaultFadeOut(createEllipse({ y: 0, height: 100 }), createSection('N'), 0)).toBe(0);
+  });
+});
+
+describe('exportFileName', () => {
+  it('slugs the page name', () => {
+    expect(exportFileName('Three Orange Balls')).toBe('three-orange-balls.html');
+    expect(exportFileName('  Café / Menü! ')).toBe('cafe-menu.html');
+    expect(exportFileName('…')).toBe('page.html');
+  });
+});
+
+describe('the sample project', () => {
+  it('is a valid project: four sections, six screens, the page palette, a pinned gather', () => {
+    const p = createSampleProject();
+    expect(migrateProject(JSON.parse(JSON.stringify(p)))).toEqual(p);
+    expect(p.sections.map((s) => s.name)).toEqual(['Hero', 'Gather', 'Bubbles', 'Outro']);
+    expect(pageMap(p.sections).total).toBe(6);
+    expect(p.palette).toEqual(['#F4F1EA', '#111111', '#FF5A1F', '#D9D4C7']);
+    const gather = p.sections[1]!;
+    expect(gather.pin).toBe(2);
+    expect(gather.elements.filter((e) => e.move && e.type === 'ellipse')).toHaveLength(3);
+    // The caption swap: one fades out halfway, the other fades in from there.
+    expect(gather.elements.find((e) => e.appear.fadeOut === 1)).toBeDefined();
+    expect(gather.elements.find((e) => e.move?.from === 1 && e.move.start.opacity === 0)).toBeDefined();
+    expect(p.sections[2]!.elements.filter((e) => e.appear.type === 'pop' && e.appear.stagger)).toHaveLength(6);
+    expect(p.sections[3]!.elements.filter((e) => e.speed !== 1)).toHaveLength(2);
+  });
+
+  it('is reproducible, with a fresh id on request', () => {
+    expect(createSampleProject()).toEqual(createSampleProject());
+    expect(createSampleProject(true).id).not.toBe(createSampleProject().id);
+  });
+});
+
+describe('editor actions', () => {
+  beforeEach(() => {
+    const p = createProject();
+    p.sections = [createSection('A'), createSection('B'), createSection('C')];
+    p.sections[0]!.elements.push(createEllipse({ name: 'Ball' }));
+    useDocument.getState().load(p);
+    useUi.getState().set({ sectionId: p.sections[0]!.id, selectedIds: [p.sections[0]!.elements[0]!.id], poseEdit: false });
+  });
+
+  const names = () => useDocument.getState().project!.sections.map((s) => s.name);
+  const ball = () => useDocument.getState().project!.sections.flatMap((s) => s.elements).find((e) => e.name === 'Ball')!;
+
+  it('reorders sections in one undo step', () => {
+    const [a] = useDocument.getState().project!.sections;
+    reorderSection(a!.id, 2);
+    expect(names()).toEqual(['B', 'C', 'A']);
+    undo();
+    expect(names()).toEqual(['A', 'B', 'C']);
+  });
+
+  it('turning Move on drops an overshooting feel (Bouncy is for Appear only)', () => {
+    useDocument.getState().commit((p) => void (p.sections[0]!.elements[0]!.feel = defaultFeel('bouncy')));
+    setMoving(true);
+    expect(ball().feel.preset).toBe('smooth');
+    expect(ball().move).not.toBeNull();
+  });
+
+  it('turns Fade out after on and off', () => {
+    setFadingOut(true);
+    expect(ball().appear.fadeOut).toBe(0.3);
+    setFadingOut(false);
+    expect(ball().appear.fadeOut).toBeNull();
+  });
+});

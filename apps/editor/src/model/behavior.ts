@@ -31,6 +31,16 @@ export function defaultMove(el: Element, section: Section, sectionStart: number)
   };
 }
 
+/**
+ * A sensible "Fade out after" point, in screens into the section.
+ * - In a pinned section: halfway through the pinned stretch (a caption swap).
+ * - Otherwise: when the element's middle reaches the top quarter of the window.
+ */
+export function defaultFadeOut(el: Element, section: Section, sectionStart: number): number {
+  if (section.pin > 0) return tidy(roundRange(section.pin / 2));
+  return tidy(Math.max(-sectionStart, roundRange((el.y + el.height / 2) / SCREEN_HEIGHT - 0.25)));
+}
+
 /** The element's box in its start pose (center shifted, scaled around the center, rotated). */
 export function posedBox(el: Element): Box {
   if (!el.move) return { x: el.x, y: el.y, width: el.width, height: el.height, rotation: el.rotation };

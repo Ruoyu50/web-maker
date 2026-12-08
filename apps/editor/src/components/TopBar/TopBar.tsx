@@ -1,9 +1,11 @@
 import { useDocument } from '../../store/documentStore';
 import { useUi, type Tool } from '../../store/uiStore';
-import { addSection, redo, undo } from '../../store/actions';
+import { addSection, openSample, redo, undo } from '../../store/actions';
 import { openImagePicker } from '../../lib/imagePicker';
+import { exportPage } from '../../lib/exportPage';
+import { formatSize } from '../../lib/exportName';
 import { InlineText } from '../common/InlineText';
-import { scrollToSection, setMode } from '../Canvas/canvasGeom';
+import { getScroller, scrollToSection, setMode } from '../Canvas/canvasGeom';
 import { PagePanel } from '../Panel/PagePanel';
 
 const TOOLS: { tool: Tool; label: string; key: string }[] = [
@@ -14,6 +16,36 @@ const TOOLS: { tool: Tool; label: string; key: string }[] = [
 ];
 
 const SAVE_LABEL = { idle: '', saving: 'Saving…', saved: 'Saved', error: 'Save failed' } as const;
+const NOTICE_MS = 8000;
+
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+function notify(notice: string) {
+  useUi.getState().set({ notice });
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => useUi.getState().set({ notice: null }), NOTICE_MS);
+}
+
+async function onExport() {
+  const project = useDocument.getState().project;
+  if (!project) return;
+  try {
+    const { fileName, bytes } = await exportPage(project);
+    notify(`Exported ${fileName} · ${formatSize(bytes)}`);
+  } catch (err) {
+    console.error('Export failed', err);
+    notify('Export failed');
+  }
+}
+
+function onOpenSample() {
+  const current = useDocument.getState().project;
+  const hasContent = current?.sections.some((s) => s.elements.length > 0);
+  // The current page stays saved in this browser, but there's no project list to reopen it yet.
+  if (hasContent && !window.confirm('Open the "Three Orange Balls" sample in place of this page? Your page stays saved in this browser.')) return;
+  openSample();
+  const sc = getScroller();
+  if (sc) sc.scrollTop = 0;
+}
 
 export function TopBar() {
   const project = useDocument((s) => s.project);
@@ -22,6 +54,7 @@ export function TopBar() {
   const tool = useUi((s) => s.tool);
   const saveStatus = useUi((s) => s.saveStatus);
   const pagePanelOpen = useUi((s) => s.pagePanelOpen);
+  const notice = useUi((s) => s.notice);
   const setUi = useUi((s) => s.set);
 
   return (
@@ -37,6 +70,11 @@ export function TopBar() {
         <span className={`topbar__save topbar__save--${saveStatus}`} data-testid="save-status">
           {SAVE_LABEL[saveStatus]}
         </span>
+        {notice && (
+          <span className="topbar__notice" data-testid="notice">
+            {notice}
+          </span>
+        )}
       </div>
 
       <div className="topbar__tools" role="toolbar" aria-label="Tools">
@@ -79,6 +117,12 @@ export function TopBar() {
           </button>
           {pagePanelOpen && project && <PagePanel project={project} />}
         </div>
+        <button className="btn" onClick={onOpenSample} title="Open the “Three Orange Balls” sample page" data-testid="open-sample">
+          Open sample
+        </button>
+        <button className="btn" onClick={() => void onExport()} title="Download the page as one HTML file that works offline" data-testid="export">
+          Export
+        </button>
         <button className="btn btn--primary" onClick={() => setMode('preview')} title="Preview (Tab)" data-testid="toggle-preview">
           Preview <kbd>Tab</kbd>
         </button>

@@ -1,5 +1,106 @@
 # Changelog
 
+## S3 — Export, sample page, guides, motion path
+
+### Schema — version 3 (`packages/schema/src`)
+- **`appear.fadeOut`** ("Fade out after"): a scroll position in screens into the section, the
+  same measure as a move's `from` / `to`. Past it the element fades out; above it, it fades back
+  in. null = it stays.
+- **Migration 2 → 3:** every element gets `fadeOut: null`. S1 and S2 projects open unchanged.
+- **Zod-free modules for the exported page:**
+  - `page.ts`: `PAGE_WIDTH`, `SCREEN_HEIGHT`, `stageScreens`, `sectionScreens`, `stageHeight`,
+    `pageMap`. Moved from `section.ts`.
+  - `motion.ts`: `APPEAR_TYPES`, `FEELS`, `EASES`, `FEEL_PRESETS`, speed limits. Moved from
+    `behavior.ts`.
+  - `package.json` has `"sideEffects": false`, so the export bundles neither module's zod
+    neighbours.
+- **No overshoot on scrubbed moves:** `OVERSHOOT_EASES` (back, elastic), `MOVE_FEELS` (every
+  feel but Bouncy), and `scrubEase()`, which swaps an overshooting ease for `power2.out`.
+
+### Engine — `packages/engine/src`
+- **Export (`export/`):**
+  - `buildExportHtml(project, runtime)` writes one HTML file: the page CSS, the project as
+    `<script type="application/json">` (with `<` escaped), and the runtime as one classic
+    script. Nothing is fetched.
+  - `runtime.ts` is the exported page's entry: it renders with `createPageView`, plays with
+    `createScrollPlayer`, re-fits on resize, and follows changes to `prefers-reduced-motion`.
+- **Player:**
+  - **Fade out after:** a ScrollTrigger at `fadeOut` fades `MotionState.out` 0 → 1 on enter and
+    back on leave-back, using the feel's duration and ease. If the page opens already past it,
+    the element starts faded.
+  - **Moves** use `scrubEase(feel.ease)`.
+  - Appear and fade-out triggers end at the bottom of the page (`maxScroll + 1`), so they
+    never count as "left".
+- **`player/positions.ts`:** `elementInFrame`, `appearPoint` (where an Appear plays, in screens
+  into the section) and `APPEAR_LINE`. Shared by the player and the ruler.
+- **`RenderOptions.ghostIds`:** also draws these elements' start pose as a translucent copy
+  (35%), behind everything. The copy has no element id and ignores the pointer. Used by the
+  editor's motion path.
+- **`MotionState.out`** and **`START_POSE`** in `motion/compose.ts`.
+
+### Editor — `apps/editor/src`
+- **Reorder sections on the ruler:** drag a section's name up or down. A blue line shows where
+  it will land, and the drop is one undo step (`reorderSection`). A plain click selects the
+  section and scrolls to its top.
+- **Guides in Preview (G):**
+  - Section start lines (green, with "starts at N · pinned for N"), plus a dashed red line
+    where a pinned section lets go (`PreviewGuides`).
+  - The scroll ruler, read-only, floats over the page's right edge, so the page doesn't
+    re-lay out. Clicking it still jumps.
+  - Hidden by default. A faint "G: guides" hint sits next to the Edit button.
+- **Motion path:** a selected moving element shows its start pose as a ghost with a dashed
+  outline, and a dashed line with an arrowhead toward the end pose. Clicking the ghost enters
+  Set start pose; where the ghost overlaps the element, dragging still moves the element.
+  While setting the start pose, the end pose is the dashed outline and the same arrow is shown.
+- **Fade out after:** a checkbox plus an "After" field (screens) in the Scroll group.
+  - Default: halfway through a pinned stretch; otherwise when the element's middle reaches
+    the top quarter of the window (`defaultFadeOut`).
+- **No Bouncy on moves:** for a moving element the Feel list leaves out Bouncy, and the ease
+  list leaves out back and elastic. Turning Move on turns an overshooting feel into Smooth.
+- **Ruler marks:** a dot where each Appear plays and a ring where an element fades out.
+- **Top bar:**
+  - **Open sample** loads "Three Orange Balls" as a new project, asking first if the page has
+    content.
+  - **Export** downloads `<page-name>.html` and shows its size. The runtime is bundled by the
+    `mg-page-runtime` Vite plugin (`build/pageRuntime.ts`), a separate minified IIFE build of
+    `export/runtime.ts`. It loads only when you export.
+- **Sample project** (`sample/threeOrangeBalls.ts`): built from the data model with fixed ids;
+  4 sections, 6 screens, the S1 palette.
+  - `pnpm sample:export` writes `samples/three-orange-balls.html`.
+
+### Docs
+- New `docs/USER_GUIDE.md` (Chinese): building the sample step by step, from an empty page to
+  export.
+- `docs/CONCEPTS.md`: S3 entries 12–18.
+  - Single-file export; tree-shaking.
+  - Trigger points and reversing (Fade out after); why moves don't bounce.
+  - The motion path; debug markers (G); page order is data order.
+- README and ARCHITECTURE updated.
+
+### Tests
+- **Unit:**
+  - schema: v2 → v3 migration;
+  - engine: fade-out composition, ghost rendering, export HTML (escaping, nothing external),
+    `appearPoint`, `scrubEase`;
+  - editor (`test/s3.test.ts`): `defaultFadeOut`, file names, the sample's validity and
+    reproducibility, reorder + undo, Move dropping Bouncy, Fade out on and off.
+- **Playwright (`e2e/s3.spec.ts`, Chromium and WebKit):**
+  - reordering by dragging a ruler name, with undo and click-to-go;
+  - G showing and hiding the guides and the read-only ruler without changing the page width;
+  - ruler dots and rings;
+  - the motion path (ghost, arrow, click to set the start pose);
+  - Export of the sample, opened offline from disk: it pins, moves and swaps captions like
+    Preview, matches Preview's mid-pin pose, and respects reduced motion;
+  - `samples/three-orange-balls.html` is up to date with the sample source and plays from disk.
+- The S2 panel test now picks Heavy, and checks that Bouncy isn't offered for a move.
+
+### Known gaps
+- No project list: after **Open sample**, the previous page stays in IndexedDB but can't be
+  reopened from the UI.
+- The caption swap's two captions overlap in Edit, because both show their normal pose there.
+- The exported page sizes one screen to `window.innerHeight`. On phones, the address bar
+  showing and hiding changes that height (desktop-first, as agreed).
+
 ## S2 — Scroll behaviors, feels, scroll ruler
 
 ### Schema — version 2 (`packages/schema/src`)

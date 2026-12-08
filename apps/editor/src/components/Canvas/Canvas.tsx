@@ -8,6 +8,7 @@ import { addImages, selectSection } from '../../store/actions';
 import { importImageFiles } from '../../lib/images';
 import { sectionOf, selectionBounds } from '../../model/sectionOps';
 import { Overlay } from './Overlay';
+import { PreviewGuides } from './PreviewGuides';
 import { TextEditor } from './TextEditor';
 import { clientToStage, elementIdAt, registerCanvas, restorePendingScroll, sectionAt } from './canvasGeom';
 import { startDraw, startMarquee, startMove } from './gestures';
@@ -27,6 +28,7 @@ export function Canvas() {
   const editingTextId = useUi((s) => s.editingTextId);
   const poseEdit = useUi((s) => s.poseEdit);
   const selectedIds = useUi((s) => s.selectedIds);
+  const previewGuides = useUi((s) => s.previewGuides);
   const playerRef = useRef<ScrollPlayer | null>(null);
 
   useLayoutEffect(() => {
@@ -63,9 +65,12 @@ export function Canvas() {
   useLayoutEffect(() => {
     const view = viewRef.current;
     if (!view || !project) return;
+    const edit = mode === 'edit';
     view.update(project, {
       invisibleIds: editingTextId ? new Set([editingTextId]) : undefined,
-      posedIds: mode === 'edit' && poseEdit ? new Set(selectedIds) : undefined,
+      posedIds: edit && poseEdit ? new Set(selectedIds) : undefined,
+      // Motion path: a selected moving element also shows its start pose as a ghost.
+      ghostIds: edit && !poseEdit ? new Set(selectedIds) : undefined,
     });
     syncTextHeights(project, view);
     notifyCanvasChanged();
@@ -160,6 +165,7 @@ export function Canvas() {
         onDrop={onDrop}
       />
       {editing && project && <Overlay project={project} />}
+      {!editing && previewGuides && project && <PreviewGuides project={project} />}
       {editing && project && editingTextId && <TextEditor key={editingTextId} project={project} id={editingTextId} />}
     </main>
   );

@@ -8,8 +8,8 @@ import { selectSection } from '../../store/actions';
 import { currentSection } from '../../store/selectors';
 import { useUi } from '../../store/uiStore';
 import { FloatingPanel } from '../Panel/FloatingPanel';
-import { sectionRectOnSurface, stageRectToSurface } from './canvasGeom';
-import { drawnBounds, startResize, startRotate } from './gestures';
+import { getScroller, sectionRectOnSurface, stageRectToSurface } from './canvasGeom';
+import { drawnBounds, startMove, startResize, startRotate } from './gestures';
 import { useCanvasTick } from './useCanvasTick';
 
 const HANDLES: HandleDir[] = [
@@ -74,9 +74,7 @@ export function Overlay({ project }: { project: Project }) {
       {sectionBand && <div className="overlay__section" data-testid="section-outline" style={boxStyle({ ...sectionBand, rotation: 0 })} />}
       {hovered && hoverOwner && <Outline box={toSurface(hovered, hoverOwner.id)} className="overlay__hover" />}
       {selected.length > 1 && selected.map((e) => <Outline key={e.id} box={toSurface(drawn(e))} className="overlay__member" />)}
-      {selected.filter((e) => posed.has(e.id)).map((e) => (
-        <PoseGhost key={`g${e.id}`} end={toSurface(e)} start={toSurface(posedBox(e))} />
-      ))}
+      {section && <MotionPaths section={section} movers={selected.filter((e) => e.move)} posed={posed} toSurface={toSurface} />}
       {guides && section && <GuideLines section={section} xs={guides.xs} ys={guides.ys} />}
       {frame && section && (
         <div className={`overlay__frame ${posed.size ? 'overlay__frame--pose' : ''}`} data-testid="selection-frame" style={boxStyle(frame)}>
@@ -136,19 +134,81 @@ export function Overlay({ project }: { project: Project }) {
   );
 }
 
-/** The end (normal) pose as a dashed outline, joined to the start pose by a line. */
-function PoseGhost({ end, start }: { end: Box | null; start: Box | null }) {
-  if (!end || !start) return null;
-  const a = { x: end.x + end.width / 2, y: end.y + end.height / 2 };
-  const b = { x: start.x + start.width / 2, y: start.y + start.height / 2 };
-  const length = Math.hypot(b.x - a.x, b.y - a.y);
-  const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+/**
+ * Motion paths of the selected moving elements, like After Effects: the start pose, a dashed
+ * line and an arrowhead pointing at the end pose.
+ * - Normally the element shows its end pose and the engine draws its start pose as a
+ *   translucent ghost (RenderOptions.ghostIds); clicking the ghost edits the start pose.
+ * - While setting the start pose it's the other way round: the element is drawn posed and
+ *   the end pose is a dashed outline.
+ */
+function MotionPaths(props: { section: Section; movers: Element[]; posed: Set<string>; toSurface: (r: Box) => Box | null }) {
+  const { section, movers, posed, toSurface } = props;
+  const paths = movers.flatMap((el) => {
+    const start = toSurface(posedBox(el));
+    const end = toSurface(el);
+    return start && end ? [{ el, start, end, a: center(start), b: center(end) }] : [];
+  });
+  if (paths.length === 0) return null;
+
+  const onGhostDown = (e: React.PointerEvent, el: Element, end: Box) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    // Where the ghost overlaps the element itself, a drag still moves the element.
+    const surface = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+    if (insideBox(end, e.clientX - surface.left, e.clientY - surface.top)) return startMove(e, section);
+    useUi.getState().select([el.id], section.id);
+    useUi.getState().set({ poseEdit: true });
+  };
+
   return (
     <>
-      <div className="overlay__ghost" data-testid="pose-ghost" style={boxStyle(end)} />
-      <div className="overlay__pose-line" style={{ left: a.x, top: a.y, width: length, transform: `rotate(${angle}deg)` }} />
+      {paths.map(({ el, start, end }) =>
+        posed.has(el.id) ? (
+          <div key={el.id} className="overlay__ghost" data-testid="pose-ghost" style={boxStyle(end)} />
+        ) : (
+          <div
+            key={el.id}
+            className="overlay__ghost-hit"
+            data-testid="motion-ghost"
+            data-el={el.id}
+            title="Start pose: click to edit"
+            style={boxStyle(start)}
+            onPointerDown={(e) => onGhostDown(e, el, end)}
+            onWheel={(e) => getScroller()?.scrollBy({ top: e.deltaY, left: 0 })}
+          />
+        ),
+      )}
+      <svg className="overlay__paths" aria-hidden="true">
+        <defs>
+          <marker id="mg-path-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" className="overlay__arrow" />
+          </marker>
+        </defs>
+        {paths.map(({ el, a, b }) => (
+          <g key={el.id} data-testid="motion-path" data-el={el.id}>
+            <circle cx={a.x} cy={a.y} r={3} className="overlay__path-start" />
+            {Math.hypot(b.x - a.x, b.y - a.y) > 4 && (
+              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="overlay__path" markerEnd="url(#mg-path-arrow)" />
+            )}
+          </g>
+        ))}
+      </svg>
     </>
   );
+}
+
+const center = (b: Box) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+
+/** Whether a point lies inside a (rotated) box. */
+function insideBox(b: Box, x: number, y: number): boolean {
+  const c = center(b);
+  const r = (-b.rotation * Math.PI) / 180;
+  const dx = x - c.x;
+  const dy = y - c.y;
+  const lx = dx * Math.cos(r) - dy * Math.sin(r);
+  const ly = dx * Math.sin(r) + dy * Math.cos(r);
+  return Math.abs(lx) <= b.width / 2 && Math.abs(ly) <= b.height / 2;
 }
 
 function SectionChip({ section, active }: { section: Section; active: boolean }) {

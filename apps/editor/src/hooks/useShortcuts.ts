@@ -90,6 +90,10 @@ export function useShortcuts() {
         if (e.key === 'Escape') {
           e.preventDefault();
           setMode('edit');
+        } else if (e.code === 'KeyG' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          // Guides: section boundaries and the scroll ruler, like ScrollTrigger's markers.
+          e.preventDefault();
+          useUi.getState().set({ previewGuides: !useUi.getState().previewGuides });
         }
         return;
       }

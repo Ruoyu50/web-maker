@@ -25,6 +25,18 @@ export const migrations: Readonly<Record<number, Migration>> = {
       })),
     })),
   }),
+  /** S3: Appear can fade the element out again ("Fade out after"). */
+  2: (raw) => ({
+    ...raw,
+    version: 3,
+    sections: ((raw.sections as Raw[] | undefined) ?? []).map((s) => ({
+      ...s,
+      elements: ((s.elements as Raw[] | undefined) ?? []).map((e) => ({
+        ...e,
+        appear: { ...(e.appear as Raw), fadeOut: null },
+      })),
+    })),
+  }),
 };
 
 export class ProjectFormatError extends Error {

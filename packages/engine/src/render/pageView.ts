@@ -1,5 +1,5 @@
 import { sectionScreens, stageHeight, stageScreens, type Element, type Project, type Section } from '@mg/schema';
-import { applyMotion, composeVisual } from '../motion/compose';
+import { applyMotion, composeVisual, START_POSE } from '../motion/compose';
 import { applyBox, applyVisual, type StyleContext } from './styles';
 import { computeLayout, injectPageCss, type PageLayout } from './layout';
 
@@ -11,7 +11,16 @@ export interface RenderOptions {
   invisibleIds?: ReadonlySet<string>;
   /** Drawn in their "Move while scrolling" start pose instead of their normal pose. */
   posedIds?: ReadonlySet<string>;
+  /**
+   * Also drawn as a translucent copy in their start pose, behind everything (the editor's
+   * motion path). The copy has no element id and ignores the pointer.
+   */
+  ghostIds?: ReadonlySet<string>;
 }
+
+export const GHOST_ATTR = 'data-mg-ghost';
+/** Opacity of a start-pose ghost, whatever the start pose's own opacity. */
+export const GHOST_OPACITY = 0.35;
 
 /**
  * The whole project as one tall page. Used by the editor canvas (in both Edit and Preview)
@@ -50,6 +59,8 @@ export function createPageView(host: HTMLElement): PageView {
 
   const sections = new Map<string, SectionEntry>();
   const nodes = new Map<string, NodeEntry>();
+  const ghosts = new Map<string, NodeEntry>();
+  const usedGhosts = new Set<string>();
   let layout = computeLayout(1, 1);
 
   function sectionFor(id: string): SectionEntry {
@@ -80,6 +91,19 @@ export function createPageView(host: HTMLElement): PageView {
     return node;
   }
 
+  function ghostFor(el: Element): HTMLElement {
+    const existing = ghosts.get(el.id);
+    if (existing && existing.type === el.type) return existing.node;
+    existing?.node.remove();
+    const node = doc.createElement('div');
+    node.className = `mg-el mg-el--${el.type}`;
+    node.setAttribute(GHOST_ATTR, el.id);
+    node.setAttribute('aria-hidden', 'true');
+    node.style.pointerEvents = 'none';
+    ghosts.set(el.id, { node, type: el.type });
+    return node;
+  }
+
   function renderSection(s: Section, ctx: StyleContext, options: RenderOptions): HTMLElement {
     const entry = sectionFor(s.id);
     entry.section.style.background = s.background;
@@ -90,15 +114,25 @@ export function createPageView(host: HTMLElement): PageView {
     entry.frame.classList.toggle('mg-frame--pinned', s.pin > 0);
     entry.stage.style.height = `${stageHeight(s)}px`;
     const children: HTMLElement[] = [];
+    const behind: HTMLElement[] = [];
     for (const el of s.elements) {
       const node = nodeFor(el);
       applyBox(node, el);
       applyVisual(node, el, ctx);
-      if (el.move && options.posedIds?.has(el.id)) applyMotion(node, el, composeVisual(el, { move: 0, appear: 1, parallax: 0 }));
+      if (el.move && options.posedIds?.has(el.id)) applyMotion(node, el, composeVisual(el, START_POSE));
       node.style.visibility = options.invisibleIds?.has(el.id) ? 'hidden' : '';
       children.push(node);
+      if (el.move && options.ghostIds?.has(el.id)) {
+        const ghost = ghostFor(el);
+        applyBox(ghost, el);
+        applyVisual(ghost, el, ctx);
+        applyMotion(ghost, el, composeVisual(el, START_POSE));
+        ghost.style.opacity = String(GHOST_OPACITY);
+        behind.push(ghost);
+        usedGhosts.add(el.id);
+      }
     }
-    reorder(entry.stage, children);
+    reorder(entry.stage, [...behind, ...children]);
     return entry.section;
   }
 
@@ -118,7 +152,15 @@ export function createPageView(host: HTMLElement): PageView {
         nodes.delete(id);
       }
     }
+    usedGhosts.clear();
     reorder(root, project.sections.map((s) => renderSection(s, ctx, options)));
+    // Drop the ghosts not drawn this time.
+    for (const [id, entry] of ghosts) {
+      if (!usedGhosts.has(id)) {
+        entry.node.remove();
+        ghosts.delete(id);
+      }
+    }
   }
 
   return {
@@ -139,6 +181,7 @@ export function createPageView(host: HTMLElement): PageView {
       root.remove();
       sections.clear();
       nodes.clear();
+      ghosts.clear();
     },
   };
 }

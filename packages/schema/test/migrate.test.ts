@@ -38,6 +38,18 @@ describe('migrateProject', () => {
     expect(migrateProject(v1)).toEqual(p);
   });
 
+  it('upgrades a v2 (S2) project: appear gets no fade-out, other behaviors are kept', () => {
+    const p = createProject();
+    const rect = createRect({ x: 1, y: 2 });
+    rect.appear = { type: 'pop', stagger: true, fadeOut: null };
+    rect.speed = 0.5;
+    p.sections[0]!.elements.push(rect);
+    const v2 = JSON.parse(JSON.stringify(p));
+    v2.version = 2;
+    delete v2.sections[0].elements[0].appear.fadeOut;
+    expect(migrateProject(v2)).toEqual(p);
+  });
+
   it('fails when a migration step is missing', () => {
     expect(() => migrateProject({ version: 0 }, {}, 1)).toThrow(/No migration from version 0/);
   });
