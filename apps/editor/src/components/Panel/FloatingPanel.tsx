@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Project, Section } from '@mg/schema';
 import type { Rect } from '../../model/geometry';
 import { useUi } from '../../store/uiStore';
@@ -23,6 +24,17 @@ export function FloatingPanel({ project, section, anchor }: { project: Project; 
     const h = ref.current?.offsetHeight ?? 0;
     if (h !== height) setHeight(h);
   });
+
+  // The panel can also change height without this component rendering (opening Advanced, options
+  // that only re-render the fields). flushSync places it before the browser paints the new size.
+  const shown = anchor !== null;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => flushSync(() => setHeight(el.offsetHeight)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [shown]);
 
   if (!anchor) return null;
   const size = surfaceSize();

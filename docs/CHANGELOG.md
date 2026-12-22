@@ -1,5 +1,13 @@
 # Changelog
 
+## Element panel — stays inside the canvas
+
+- **Fixed:** opening **Advanced** could push the bottom of the element panel out of a short window.
+  The panel now watches its own height (`ResizeObserver`) and is placed again whenever it changes.
+  If it is taller than the canvas, it fills the height and scrolls.
+- **Playwright (`e2e/floating-panel.spec.ts`):** all scroll options and Advanced open at 720 px and
+  400 px; the panel moves once per change and is still hidden while dragging.
+
 ## Style panel — fixed height, new name
 
 - **Fixed:** the page settings panel was squeezed to about 30 px, so only its title showed. Its
