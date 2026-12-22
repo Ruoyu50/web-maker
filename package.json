@@ -12,6 +12,7 @@
     "e2e:install": "playwright install chromium webkit"
   },
   "devDependencies": {
+    "@mg/schema": "workspace:*",
     "@playwright/test": "^1.65.2",
     "typescript": "^7.0.2"
   }
