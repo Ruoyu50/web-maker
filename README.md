@@ -33,7 +33,7 @@ Pages autosave to the browser's IndexedDB; the last used page opens on launch.
   - Drop an element on another section to move it there. Drag near the top or bottom edge and
     the page scrolls along.
 - **Style:** the small panel next to the selection sets colors from the page palette, corner
-  radius, text style (H1 / H2 / Body), align and opacity. **Page** in the top bar sets the font,
+  radius, text style (H1 / H2 / Body), align and opacity. **Style** in the top bar sets the font,
   the three type sizes and the palette.
 - **Scroll behaviors:**
   - **Pin:** in the section panel, tick **Pin while scrolling** and set how many screens it

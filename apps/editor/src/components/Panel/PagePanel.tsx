@@ -21,7 +21,7 @@ export function PagePanel({ project }: { project: Project }) {
     : [...FONTS, { value: project.type.family, label: 'Custom' }];
   return (
     <div className="page-panel" data-testid="page-panel" onPointerDown={(e) => e.stopPropagation()}>
-      <header className="floating-panel__title">Page</header>
+      <header className="floating-panel__title">Page style</header>
       <SelectField label="Font" value={project.type.family} options={fonts} onChange={(v) => updateProject((p) => void (p.type.family = v))} />
       {(['h1', 'h2', 'body'] as const).map((role) => (
         <NumberField

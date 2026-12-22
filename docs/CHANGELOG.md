@@ -1,5 +1,15 @@
 # Changelog
 
+## Style panel — fixed height, new name
+
+- **Fixed:** the page settings panel was squeezed to about 30 px, so only its title showed. Its
+  height limit was a share of the button's height; it now comes from the window. In a very short
+  window the panel stays inside and scrolls.
+- **Renamed:** the top bar's **Page** button is now **Style** and the panel's title is **Page
+  style**, so it isn't confused with **Pages**.
+- **Playwright (`e2e/style-panel.spec.ts`):** everything in the panel is visible without scrolling
+  at usual window heights; in a short window it stays inside and scrolls to the end.
+
 ## Pages — a list of your pages
 
 ### Editor

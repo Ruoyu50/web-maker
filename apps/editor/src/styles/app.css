@@ -182,7 +182,8 @@ kbd {
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
 }
-.page-panel { right: 0; top: calc(100% + 8px); width: 260px; }
+/* Its parent is only as tall as the button, so the height limit comes from the window. */
+.page-panel { right: 0; top: calc(100% + 8px); width: 260px; max-height: calc(100vh - 72px); }
 .floating-panel__title { font-weight: 600; }
 .floating-panel__name {
   width: 100%; height: 26px; padding: 0 6px; border-radius: var(--radius); font-weight: 600;

@@ -98,7 +98,7 @@ export function TopBar() {
         <button className="icon-btn" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!canRedo} onClick={redo} data-testid="redo">↷</button>
         <div className="topbar__popover-host">
           <button className={`btn ${pagePanelOpen ? 'is-active' : ''}`} onClick={() => setUi({ pagePanelOpen: !pagePanelOpen, pagesOpen: false })} data-testid="page-settings">
-            Page
+            Style
           </button>
           {pagePanelOpen && project && <PagePanel project={project} />}
         </div>

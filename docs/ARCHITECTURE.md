@@ -169,7 +169,7 @@ components/
               Preview.
   fields/     NumberField (type or scrub), ColorField (palette swatches + custom), Segmented,
               SelectField, CheckField, SliderField.
-  TopBar/     Pages (PagesMenu), tools, + Section, undo/redo, Page, Open sample, Export, Preview.
+  TopBar/     Pages (PagesMenu), tools, + Section, undo/redo, Style (PagePanel), Open sample, Export, Preview.
 hooks/        useShortcuts.
 lib/          image import/compression, pointer drag helper, file picker, exportPage.
 sample/       threeOrangeBalls: the sample project, built from the data model.
