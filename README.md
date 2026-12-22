@@ -16,7 +16,7 @@ pnpm install
 pnpm dev            # editor at http://localhost:5173
 ```
 
-Projects autosave to the browser's IndexedDB; the last edited project opens on launch.
+Pages autosave to the browser's IndexedDB; the last used page opens on launch.
 
 ## Use
 
@@ -58,7 +58,11 @@ Projects autosave to the browser's IndexedDB; the last edited project opens on l
   and the ruler). **Tab** or **Esc** returns to Edit at the same place.
 - **Export:** the top bar's **Export** downloads one self-contained HTML file (page, engine,
   GSAP and images inlined). It works offline from a double-click and respects reduced motion.
-- **Sample:** **Open sample** loads "Three Orange Balls". Its export is
+- **Pages:** **Pages** next to the page name lists every page saved in this browser, most recently
+  used first. Open one, make a **New page**, or delete one (✕, asks first; it can't be undone).
+  The open page is saved before another one opens; if that fails, it stays open and says so.
+- **Sample:** **Open sample** opens "Three Orange Balls" as a new page; go back to yours through
+  **Pages**. Its export is
   [samples/three-orange-balls.html](samples/three-orange-balls.html); regenerate it with
   `pnpm sample:export`.
 - **Shortcuts:** ⌘Z / ⇧⌘Z undo/redo, ⌘D duplicate, ⌘C / ⌘X / ⌘V, ⌫ delete, arrows nudge

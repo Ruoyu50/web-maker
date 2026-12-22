@@ -1,12 +1,15 @@
 import { useDocument } from '../../store/documentStore';
 import { useUi, type Tool } from '../../store/uiStore';
-import { addSection, openSample, redo, undo } from '../../store/actions';
+import { addSection, redo, undo } from '../../store/actions';
+import { openSample } from '../../store/pages';
+import { notify } from '../../lib/notify';
 import { openImagePicker } from '../../lib/imagePicker';
 import { exportPage } from '../../lib/exportPage';
 import { formatSize } from '../../lib/exportName';
 import { InlineText } from '../common/InlineText';
-import { getScroller, scrollToSection, setMode } from '../Canvas/canvasGeom';
+import { scrollToSection, setMode } from '../Canvas/canvasGeom';
 import { PagePanel } from '../Panel/PagePanel';
+import { PagesMenu } from './PagesMenu';
 
 const TOOLS: { tool: Tool; label: string; key: string }[] = [
   { tool: 'move', label: 'Select', key: 'V' },
@@ -16,15 +19,6 @@ const TOOLS: { tool: Tool; label: string; key: string }[] = [
 ];
 
 const SAVE_LABEL = { idle: '', saving: 'Saving…', saved: 'Saved', error: 'Save failed' } as const;
-const NOTICE_MS = 8000;
-
-let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-function notify(notice: string) {
-  useUi.getState().set({ notice });
-  clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => useUi.getState().set({ notice: null }), NOTICE_MS);
-}
-
 async function onExport() {
   const project = useDocument.getState().project;
   if (!project) return;
@@ -35,16 +29,6 @@ async function onExport() {
     console.error('Export failed', err);
     notify('Export failed');
   }
-}
-
-function onOpenSample() {
-  const current = useDocument.getState().project;
-  const hasContent = current?.sections.some((s) => s.elements.length > 0);
-  // The current page stays saved in this browser, but there's no project list to reopen it yet.
-  if (hasContent && !window.confirm('Open the "Three Orange Balls" sample in place of this page? Your page stays saved in this browser.')) return;
-  openSample();
-  const sc = getScroller();
-  if (sc) sc.scrollTop = 0;
 }
 
 export function TopBar() {
@@ -67,6 +51,7 @@ export function TopBar() {
           testId="project-name"
           onCommit={(v) => useDocument.getState().commit((p) => void (p.name = v))}
         />
+        <PagesMenu />
         <span className={`topbar__save topbar__save--${saveStatus}`} data-testid="save-status">
           {SAVE_LABEL[saveStatus]}
         </span>
@@ -112,12 +97,12 @@ export function TopBar() {
         <button className="icon-btn" title="Undo (⌘Z)" aria-label="Undo" disabled={!canUndo} onClick={undo} data-testid="undo">↶</button>
         <button className="icon-btn" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!canRedo} onClick={redo} data-testid="redo">↷</button>
         <div className="topbar__popover-host">
-          <button className={`btn ${pagePanelOpen ? 'is-active' : ''}`} onClick={() => setUi({ pagePanelOpen: !pagePanelOpen })} data-testid="page-settings">
+          <button className={`btn ${pagePanelOpen ? 'is-active' : ''}`} onClick={() => setUi({ pagePanelOpen: !pagePanelOpen, pagesOpen: false })} data-testid="page-settings">
             Page
           </button>
           {pagePanelOpen && project && <PagePanel project={project} />}
         </div>
-        <button className="btn" onClick={onOpenSample} title="Open the “Three Orange Balls” sample page" data-testid="open-sample">
+        <button className="btn" onClick={() => void openSample()} title="Open the “Three Orange Balls” sample page" data-testid="open-sample">
           Open sample
         </button>
         <button className="btn" onClick={() => void onExport()} title="Download the page as one HTML file that works offline" data-testid="export">

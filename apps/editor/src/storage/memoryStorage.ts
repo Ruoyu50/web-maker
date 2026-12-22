@@ -18,6 +18,10 @@ export function createMemoryStorage(): ProjectStorage {
     async save(project) {
       rows.set(project.id, JSON.stringify(project));
     },
+    async touch(id, at) {
+      const json = rows.get(id);
+      if (json) rows.set(id, JSON.stringify({ ...JSON.parse(json), updatedAt: at }));
+    },
     async remove(id) {
       rows.delete(id);
     },

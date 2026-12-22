@@ -114,7 +114,7 @@ export function setMode(mode: Mode): void {
   const ui = useUi.getState();
   if (ui.mode === mode) return;
   if (scroller && view) pendingScreens = scroller.scrollTop / view.layout.screen;
-  ui.set({ mode, editingTextId: null, hoveredId: null, marquee: null, drawRect: null, guides: null, pagePanelOpen: false, poseEdit: false });
+  ui.set({ mode, editingTextId: null, hoveredId: null, marquee: null, drawRect: null, guides: null, pagePanelOpen: false, pagesOpen: false, poseEdit: false });
 }
 
 export const toggleMode = () => setMode(useUi.getState().mode === 'edit' ? 'preview' : 'edit');
@@ -124,6 +124,12 @@ export function restorePendingScroll(): void {
   if (pendingScreens === null || !scroller || !view) return;
   scroller.scrollTop = pendingScreens * view.layout.screen;
   pendingScreens = null;
+}
+
+/** Back to the top, for a newly opened page. */
+export function resetScroll(): void {
+  pendingScreens = null;
+  if (scroller) scroller.scrollTop = 0;
 }
 
 /** Snap distance in screen pixels. */

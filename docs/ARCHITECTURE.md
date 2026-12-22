@@ -154,7 +154,8 @@ model/        Pure operations on sections: geometry, transform (move/resize/rota
               sectionOps (z-order, delete, transfer between sections), snap, clipboard,
               behavior (default move ranges, posed box, range snapping).
 store/        documentStore (project + undo/redo + gestures + amend), uiStore (mode, selection,
-              tool, guides…), actions (commands used by UI and shortcuts), selectors, sync.
+              tool, guides…), actions (commands used by UI and shortcuts), pages (open, create, delete pages),
+              selectors, sync.
 storage/      ProjectStorage interface, Dexie (IndexedDB, database `mg-scroll`), autosave.
 components/
   Canvas/     Canvas (hosts the engine page in a scroller), canvasGeom (screen ↔ stage mapping,
@@ -168,7 +169,7 @@ components/
               Preview.
   fields/     NumberField (type or scrub), ColorField (palette swatches + custom), Segmented,
               SelectField, CheckField, SliderField.
-  TopBar/     Tools, + Section, undo/redo, Page, Open sample, Export, Preview.
+  TopBar/     Pages (PagesMenu), tools, + Section, undo/redo, Page, Open sample, Export, Preview.
 hooks/        useShortcuts.
 lib/          image import/compression, pointer drag helper, file picker, exportPage.
 sample/       threeOrangeBalls: the sample project, built from the data model.
@@ -228,5 +229,13 @@ UI state is not undoable.
 
 ### Storage
 
-`ProjectStorage` (`list / load / save / remove`) is the only thing the editor knows about
+`ProjectStorage` (`list / load / save / touch / remove`) is the only thing the editor knows about
 persistence. Autosave writes 400 ms after the last change and waits for gestures to finish.
+
+**Changing pages** (`store/pages.ts`). Autosave only knows the open page, so opening, creating
+and Open sample all go through `leaveFor`: finish what is being typed, `autosave.saveNow()`,
+prepare the next page, and repeat if anything changed meanwhile. If saving fails, the page stays
+open. Operations run one at a time with editing blocked (`uiStore.switching`). Deleting the open
+page first calls `autosave.hold()`, which cancels the pending save and waits for a running one, so
+neither can write the page back. `touch` sets a row's `updatedAt` when a page is opened, so the
+list is ordered by last use; the page's content isn't rewritten.

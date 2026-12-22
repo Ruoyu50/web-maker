@@ -4,8 +4,8 @@ import type { Project } from '@mg/schema';
 import { useProject } from '../../store/selectors';
 import { useDocument } from '../../store/documentStore';
 import { useUi } from '../../store/uiStore';
-import { addImages, selectSection } from '../../store/actions';
-import { importImageFiles } from '../../lib/images';
+import { selectSection } from '../../store/actions';
+import { addImageFiles } from '../../lib/addImageFiles';
 import { sectionOf, selectionBounds } from '../../model/sectionOps';
 import { Overlay } from './Overlay';
 import { PreviewGuides } from './PreviewGuides';
@@ -146,7 +146,7 @@ export function Canvas() {
     const sectionId = sectionAt(e.clientX, e.clientY);
     if (!editing || !sectionId) return;
     const at = { sectionId, ...clientToStage(sectionId, e.clientX, e.clientY) };
-    addImages(await importImageFiles(e.dataTransfer.files), at);
+    await addImageFiles(e.dataTransfer.files, () => at);
   };
 
   return (

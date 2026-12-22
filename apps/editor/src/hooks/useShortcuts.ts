@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import * as act from '../store/actions';
 import { useUi, type Tool } from '../store/uiStore';
-import { importImageFiles } from '../lib/images';
+import { addImageFiles } from '../lib/addImageFiles';
 import { openImagePicker } from '../lib/imagePicker';
 import { setMode, toggleMode, visibleCenter } from '../components/Canvas/canvasGeom';
 
@@ -50,6 +50,7 @@ function handleEditKey(e: KeyboardEvent): boolean {
     case 'Delete':
     case 'Backspace': return run(() => act.deleteSelection());
     case 'Escape':
+      if (ui.pagesOpen) return run(() => ui.set({ pagesOpen: false }));
       if (ui.tool !== 'move') return run(() => ui.set({ tool: 'move' }));
       if (ui.pagePanelOpen) return run(() => ui.set({ pagePanelOpen: false }));
       if (ui.poseEdit) return run(() => ui.set({ poseEdit: false }));
@@ -74,12 +75,13 @@ async function onPasteEvent(e: ClipboardEvent) {
   if (files.length === 0) return;
   clearTimeout(pendingPaste);
   e.preventDefault();
-  act.addImages(await importImageFiles(files), visibleCenter() ?? undefined);
+  await addImageFiles(files, visibleCenter);
 }
 
 export function useShortcuts() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (useUi.getState().switching) return;
       // Tab toggles Edit / Preview anywhere except while typing.
       if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey && !isTyping(e.target)) {
         e.preventDefault();

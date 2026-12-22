@@ -32,6 +32,10 @@ export interface UiState {
   /** Elements are being dragged: hide the floating panel. */
   dragging: boolean;
   pagePanelOpen: boolean;
+  /** The list of pages is open. */
+  pagesOpen: boolean;
+  /** Another page is being opened or deleted: editing is blocked for that moment. */
+  switching: boolean;
   /**
    * "Set start pose": selected elements that move while scrolling are shown, dragged, scaled,
    * rotated and recolored in their start pose. Stays on while the selection changes.
@@ -41,6 +45,8 @@ export interface UiState {
   previewGuides: boolean;
   /** A short message in the top bar, e.g. the size of an export. */
   notice: string | null;
+  /** Something went wrong with a page. Shown until dismissed or the next page operation. */
+  problem: string | null;
   saveStatus: SaveStatus;
   marquee: SectionRect | null;
   drawRect: SectionRect | null;
@@ -61,9 +67,12 @@ export const useUi = create<UiState>()((set) => ({
   editingTextId: null,
   dragging: false,
   pagePanelOpen: false,
+  pagesOpen: false,
+  switching: false,
   poseEdit: false,
   previewGuides: false,
   notice: null,
+  problem: null,
   saveStatus: 'idle',
   marquee: null,
   drawRect: null,

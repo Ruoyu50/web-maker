@@ -34,6 +34,9 @@ export function createDexieStorage(dbName = 'mg-scroll'): ProjectStorage {
     async save(project: Project) {
       await db.projects.put({ id: project.id, name: project.name, updatedAt: project.updatedAt, data: project });
     },
+    async touch(id, at) {
+      await db.projects.update(id, { updatedAt: at });
+    },
     async remove(id) {
       await db.projects.delete(id);
     },

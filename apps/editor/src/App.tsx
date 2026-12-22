@@ -10,6 +10,8 @@ export function App() {
   useShortcuts();
   const mode = useUi((s) => s.mode);
   const previewGuides = useUi((s) => s.previewGuides);
+  const switching = useUi((s) => s.switching);
+  const problem = useUi((s) => s.problem);
   const project = useProject();
   return (
     <div className={`app app--${mode}`}>
@@ -20,6 +22,13 @@ export function App() {
         {/* In Preview the ruler floats over the page, so showing it doesn't re-lay the page out. */}
         {mode === 'preview' && previewGuides && project && <ScrollRuler project={project} readOnly />}
       </div>
+      {problem && (
+        <div className="problem" role="alert" data-testid="problem">
+          <span>{problem}</span>
+          <button className="icon-btn" aria-label="Dismiss" onClick={() => useUi.getState().set({ problem: null })}>✕</button>
+        </div>
+      )}
+      {switching && <div className="switching" />}
       {mode === 'preview' && (
         <div className={`preview-controls ${previewGuides ? 'preview-controls--guides' : ''}`}>
           <span className="preview-hint" data-testid="preview-hint">

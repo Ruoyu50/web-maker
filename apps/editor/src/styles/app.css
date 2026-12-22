@@ -72,6 +72,37 @@ kbd {
 .tool:hover { background: var(--panel-2); }
 .tool.is-active { background: var(--accent); color: #fff; }
 
+/* ---------- pages list ---------- */
+.pages { flex: none; }
+.pages__menu {
+  position: absolute; left: 0; top: calc(100% + 8px); width: 320px; max-height: min(480px, calc(100vh - 72px));
+  display: flex; flex-direction: column; padding: 6px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+.pages__new { flex: none; margin-bottom: 6px; }
+.pages__list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.pages__row { display: flex; align-items: center; gap: 4px; padding-right: 4px; border-radius: var(--radius); }
+.pages__row:hover { background: var(--panel-2); }
+.pages__row--current { background: var(--accent-soft); }
+.pages__open {
+  flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 8px; border: 0;
+  background: transparent; text-align: left;
+}
+.pages__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.pages__current { flex: none; color: var(--accent); font-size: 11px; }
+.pages__when { flex: none; color: var(--text-dim); font-size: 11px; }
+.pages__delete { flex: none; color: var(--text-dim); }
+.pages__delete:hover { color: var(--danger); }
+.pages__message { padding: 8px; }
+
+.problem {
+  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 20; max-width: min(560px, calc(100vw - 32px));
+  display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; line-height: 1.45;
+  background: var(--panel); border: 1px solid var(--danger); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+/* Covers the editor for the moment it takes to change pages, so no edit can fall in between. */
+.switching { position: fixed; inset: 0; z-index: 30; cursor: progress; }
+
 /* ---------- canvas (the page) ---------- */
 .canvas { position: relative; overflow: hidden; background: #111; min-height: 0; }
 .canvas__scroller { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; outline: none; }

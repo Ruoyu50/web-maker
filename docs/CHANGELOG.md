@@ -1,5 +1,40 @@
 # Changelog
 
+## Pages — a list of your pages
+
+### Editor
+- **Pages** (top bar, next to the page name): a list of the pages saved in this browser, most
+  recently used first, with the time and the open one marked. Open a page, make a **New page**, or
+  delete one after a confirmation. The tool still opens straight into the last used page.
+- **Open sample** no longer asks before opening: your page is in the list.
+- **Deleting the open page** opens the most recent other page, or a new blank one.
+- A newly opened page starts with an empty undo history, nothing selected, Set start pose off, and
+  scrolled to the top.
+
+### Fixed
+- **Open sample could lose the last change.** Autosave runs 400 ms after a change and only saves
+  the open page. Opening anything else now saves the open page first, including text still being
+  typed. If saving fails, the page stays open and a message says so.
+- A page that can't be read no longer gets replaced by a blank one without a word. A message names
+  it, it stays in storage, and the next most recent page opens.
+- An image that finishes loading after you opened another page isn't added to the wrong page.
+
+### Storage
+- Same database (`mg-scroll`) and same data version (3). `ProjectStorage.touch` updates when a page
+  was last used without rewriting its content.
+- `startAutosave` returns an `Autosave` object: `saveNow`, `isSaved`, `adopt`, `hold`, `release`,
+  `stop`.
+
+### Tests
+- **Unit (`test/pages.test.ts`):** switching, creating and deleting; changes made just before, or
+  while, leaving; saves pending or running during a delete; failing saves, reads and deletes.
+- **Playwright (`e2e/pages.spec.ts`, Chromium and WebKit):** the same through the UI and the real
+  IndexedDB, including reloads, a full disk and a damaged page.
+
+### Known gaps
+- Each **Open sample** adds another copy of the sample to the list.
+- The same page open in two tabs: the last tab to save wins.
+
 ## Rename — MG Tool is now Web Maker
 
 - **Product name** changed in the README, the editor's page title, the exported page's
@@ -104,8 +139,8 @@
 - The S2 panel test now picks Heavy, and checks that Bouncy isn't offered for a move.
 
 ### Known gaps
-- No project list: after **Open sample**, the previous page stays in IndexedDB but can't be
-  reopened from the UI.
+- ~~No project list: after **Open sample**, the previous page stays in IndexedDB but can't be
+  reopened from the UI.~~ Resolved: see **Pages** above.
 - The caption swap's two captions overlap in Edit, because both show their normal pose there.
 - The exported page sizes one screen to `window.innerHeight`. On phones, the address bar
   showing and hiding changes that height (desktop-first, as agreed).

@@ -23,7 +23,6 @@ import { copyElements, pasteElements, type ClipboardPayload } from '../model/cli
 import type { Rect } from '../model/geometry';
 import { deleteElements, findSection, reorderZ, transferElements, type ZOrderOp } from '../model/sectionOps';
 import { moveElements } from '../model/transform';
-import { createSampleProject } from '../sample/threeOrangeBalls';
 import { useDocument } from './documentStore';
 import { currentSection } from './selectors';
 import { useUi } from './uiStore';
@@ -255,21 +254,6 @@ export function reorderSection(id: string, toIndex: number): void {
     const [moved] = p.sections.splice(from, 1);
     p.sections.splice(to, 0, moved!);
   });
-}
-
-/** Open the "Three Orange Balls" sample as a new project (the current one stays saved). */
-export function openSample(): Project {
-  const project = createSampleProject(true);
-  useDocument.getState().load(project);
-  useUi.getState().set({
-    sectionId: project.sections[0]!.id,
-    selectedIds: [],
-    sectionSelected: false,
-    editingTextId: null,
-    poseEdit: false,
-    tool: 'move',
-  });
-  return project;
 }
 
 /** Change a section's own properties. `live` joins the current gesture. */
