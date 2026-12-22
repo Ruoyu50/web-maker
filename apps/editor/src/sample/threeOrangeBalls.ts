@@ -117,7 +117,7 @@ function outro(): Section {
   near.speed = 1.5;
   const bye = text('el_bye', { name: 'Bye', text: 'That’s all.', role: 'h1', x: 120, y: 300, width: 700, height: 128 });
   bye.appear = { type: 'rise', stagger: true, fadeOut: null };
-  const made = text('el_made', { name: 'Made with', text: 'Made with MG Tool. Scroll back up to play it in reverse.', role: 'body', x: 120, y: 470, width: 640, height: 36 });
+  const made = text('el_made', { name: 'Made with', text: 'Made with Web Maker. Scroll back up to play it in reverse.', role: 'body', x: 120, y: 470, width: 640, height: 36 });
   made.appear = { type: 'rise', stagger: true, fadeOut: null };
   s.elements.push(far, near, bye, made);
   return s;

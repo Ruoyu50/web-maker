@@ -1,4 +1,4 @@
-# MG Tool
+# Web Maker
 
 A local web app for building a simple, visually strong scroll-driven web page, and checking it
 instantly: Tab switches between Edit and Preview on the same canvas and keeps your scroll

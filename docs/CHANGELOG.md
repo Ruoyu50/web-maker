@@ -1,5 +1,14 @@
 # Changelog
 
+## Rename — MG Tool is now Web Maker
+
+- **Product name** changed in the README, the editor's page title, the exported page's
+  `generator` tag, the last line of the sample page, the user guide and the architecture doc.
+  `samples/three-orange-balls.html` is regenerated.
+- **Unchanged on purpose:** the IndexedDB name `mg-scroll` (saved pages would stop opening), the
+  clipboard marker `mg-tool/elements`, the `@mg/` package names, the root package name, and the
+  `mg-` CSS classes and variables.
+
 ## S3 — Export, sample page, guides, motion path
 
 ### Schema — version 3 (`packages/schema/src`)

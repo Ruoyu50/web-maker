@@ -140,7 +140,7 @@
 3. 面板 **Speed** 拖到 `0.6×`：它比页面滚得慢，显得远。
 4. 再画一个小的米白圆（约 140 × 140），放在大圆左边缘，上下居中。**Speed** 拖到 `1.5×`：它跑得比页面快，显得近。
    - 视差元素最好上下居中摆放：滚到页面最底部时，它们正好落在你摆的位置。
-5. 左边加一行 H1 `That’s all.` 和一行 Body `Made with MG Tool. Scroll back up to play it in reverse.`。两段都选 **Appear: Rise** 并勾 **Stagger with others**。
+5. 左边加一行 H1 `That’s all.` 和一行 Body `Made with Web Maker. Scroll back up to play it in reverse.`。两段都选 **Appear: Rise** 并勾 **Stagger with others**。
 6. **Tab** 预览，滚进最后一屏，看两个球一快一慢地滑进来。
 
 ---

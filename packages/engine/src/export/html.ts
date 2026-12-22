@@ -21,7 +21,7 @@ export function buildExportHtml(project: Project, runtime: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="MG Tool">
+<meta name="generator" content="Web Maker">
 <title>${escapeHtml(project.name || 'Untitled')}</title>
 <style>
 html, body { margin: 0; }

@@ -1,6 +1,6 @@
 # Architecture
 
-MG Tool builds one kind of thing: a simple, visually strong **scroll-driven web page**, and
+Web Maker builds one kind of thing: a simple, visually strong **scroll-driven web page**, and
 exports it as a single self-contained HTML file. Its defining feature is that one key (Tab)
 toggles between Edit and Preview on the same canvas, keeping the scroll position.
 
