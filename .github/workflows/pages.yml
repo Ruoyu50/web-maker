@@ -5,7 +5,7 @@ name: Deploy editor to GitHub Pages
 
 on:
   push:
-    branches: [scroll-mvp]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
