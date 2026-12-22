@@ -60,7 +60,7 @@ export function TopBar() {
   return (
     <header className="topbar">
       <div className="topbar__left">
-        <span className="topbar__logo">MG</span>
+        <span className="topbar__logo">WM</span>
         <InlineText
           className="topbar__name"
           value={project?.name ?? ''}
