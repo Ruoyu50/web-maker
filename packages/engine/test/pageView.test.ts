@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEllipse, createProject, createRect, createSection, createText, type Project } from '@mg/schema';
-import { computeLayout, createPageView, ELEMENT_ID_ATTR, GHOST_ATTR, GHOST_OPACITY } from '../src';
+import { computeLayout, createPageView, ELEMENT_ID_ATTR, GHOST_ATTR, GHOST_PHASE_ATTR, ghostOpacity } from '../src';
 
 function project(): Project {
   const p = createProject('T');
@@ -12,9 +12,14 @@ function project(): Project {
 
 describe('computeLayout', () => {
   it('fits one design screen into the viewport and makes a screen one viewport tall', () => {
-    expect(computeLayout(1440, 900)).toEqual({ scale: 1, screen: 900 });
-    expect(computeLayout(2880, 900)).toEqual({ scale: 1, screen: 900 });
-    expect(computeLayout(720, 900)).toEqual({ scale: 0.5, screen: 900 });
+    expect(computeLayout(1440, 900)).toEqual({ scale: 1, screen: 900, marginX: 0, marginY: 0 });
+    expect(computeLayout(2880, 900)).toEqual({ scale: 1, screen: 900, marginX: 0, marginY: 0 });
+    expect(computeLayout(720, 900)).toEqual({ scale: 0.5, screen: 900, marginX: 0, marginY: 0 });
+  });
+
+  it('with a pasteboard draws exactly the page, centered, with at least that much space around it', () => {
+    expect(computeLayout(1000, 900, { x: 280, y: 110 })).toEqual({ scale: 0.5, screen: 450, marginX: 140, marginY: 225 });
+    expect(computeLayout(2000, 560, { x: 280, y: 110 })).toEqual({ scale: 0.5, screen: 450, marginX: 640, marginY: 55 });
   });
 });
 
@@ -47,34 +52,29 @@ describe('createPageView', () => {
     expect(frame.classList.contains('mg-frame--pinned')).toBe(false);
   });
 
-  it('draws posed elements in their start pose', () => {
+  it('draws translucent ghosts over the section where an element enters from and leaves to, and removes them', () => {
     const view = createPageView(document.createElement('div'));
     const p = project();
     const rect = p.sections[0]!.elements[0]!;
-    rect.move = { start: { dx: -100, dy: 50, scale: 0.5, rotate: 0, opacity: 1, color: '#000000' }, from: 0, to: 1 };
-    view.update(p, { posedIds: new Set([rect.id]) });
-    const node = view.elementNode(rect.id)!;
-    expect(node.style.transform).toBe('translate(-100px, 50px) scale(0.5)');
-    view.update(structuredClone(p));
-    expect(node.style.transform).toBe('');
-  });
-
-  it('draws a translucent start-pose ghost behind everything, and removes it again', () => {
-    const view = createPageView(document.createElement('div'));
-    const p = project();
-    const rect = p.sections[0]!.elements[0]!;
-    rect.move = { start: { dx: -100, dy: 0, scale: 1, rotate: 0, opacity: 0, color: null }, from: 0, to: 1 };
+    const pose = { dy: 0, scale: 1, rotate: 0, color: null };
+    rect.enter = { pose: { ...pose, dx: -100, opacity: 0 }, from: 0, to: 0.5, clearWindow: true };
+    rect.leave = { pose: { ...pose, dx: 300, opacity: 1 }, from: 0.5, to: 1, clearWindow: true };
+    p.sections[0]!.pin = 1;
     view.update(p, { ghostIds: new Set([rect.id]) });
-    const stage = view.stageNode(p.sections[0]!.id)!;
-    const ghost = stage.firstElementChild as HTMLElement;
-    expect(ghost.getAttribute(GHOST_ATTR)).toBe(rect.id);
-    expect(ghost.hasAttribute(ELEMENT_ID_ATTR)).toBe(false);
-    expect(ghost.style.transform).toMatch(/^translate\(-100px(, 0px)?\)$/);
-    // Visible even though the start pose itself is transparent.
-    expect(ghost.style.opacity).toBe(String(GHOST_OPACITY));
+    const section = view.sectionNode(p.sections[0]!.id)!;
+    const ghosts = [...section.querySelectorAll<HTMLElement>(`[${GHOST_ATTR}]`)];
+    expect(ghosts.map((g) => g.getAttribute(GHOST_PHASE_ATTR))).toEqual(['enter', 'leave']);
+    expect(ghosts.map((g) => g.style.transform)).toEqual([expect.stringMatching(/^translate\(-100px/), expect.stringMatching(/^translate\(300px/)]);
+    // See-through, but visible even where the element itself is transparent.
+    expect(ghosts.map((g) => Number(g.style.opacity))).toEqual([ghostOpacity(0), ghostOpacity(1)]);
+    expect(ghostOpacity(0)).toBeGreaterThan(0.1);
+    expect(ghosts[0]!.hasAttribute(ELEMENT_ID_ATTR)).toBe(false);
+    // They pin along with the section, outside the page's own (clipped) frame.
+    expect(ghosts[0]!.closest('.mg-frame')!.classList.contains('mg-frame--pinned')).toBe(true);
+    expect(view.stageNode(p.sections[0]!.id)!.contains(ghosts[0]!)).toBe(false);
     expect(view.elementNode(rect.id)!.style.transform).toBe('');
     view.update(structuredClone(p));
-    expect(stage.querySelector(`[${GHOST_ATTR}]`)).toBeNull();
+    expect(section.children).toHaveLength(1);
   });
 
   it('renders element geometry and style, and patches nodes in place', () => {

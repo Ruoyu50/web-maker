@@ -6,6 +6,10 @@
 export const APPEAR_TYPES = ['none', 'fade', 'rise', 'pop', 'scale'] as const;
 export type AppearType = (typeof APPEAR_TYPES)[number];
 
+/** The two moves an element can make while scrolling, in the order they play. */
+export const PHASES = ['enter', 'leave'] as const;
+export type Phase = (typeof PHASES)[number];
+
 export const FEELS = ['smooth', 'snappy', 'bouncy', 'heavy'] as const;
 export type FeelName = (typeof FEELS)[number];
 
@@ -44,6 +48,12 @@ export const MOVE_FEELS: readonly FeelName[] = FEELS.filter((f) => !OVERSHOOT_EA
 
 /** The ease a scrubbed move actually uses. */
 export const scrubEase = (ease: EaseName): EaseName => (OVERSHOOT_EASES.includes(ease) ? SCRUB_FALLBACK_EASE : ease);
+
+/**
+ * The ease of an element's Leave: its Enter's in reverse, so an element that arrives slowing
+ * down leaves speeding up.
+ */
+export const leaveEase = (ease: EaseName): string => scrubEase(ease).replace('.out', '.in');
 
 export const MIN_SPEED = 0;
 export const MAX_SPEED = 2;

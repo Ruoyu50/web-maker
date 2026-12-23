@@ -83,10 +83,10 @@ describe('validation', () => {
 
   it('rejects a move that ends before it starts', () => {
     const r = createRect();
-    r.move = { start: neutralPose(), from: 1, to: 0.5 };
+    r.leave = { pose: neutralPose(), from: 1, to: 0.5, clearWindow: true };
     const bad = projectWith((p) => p.sections[0]!.elements.push(r));
     expect(ProjectSchema.safeParse(bad).success).toBe(false);
-    r.move.to = 2;
+    r.leave.to = 2;
     expect(ProjectSchema.safeParse(bad).success).toBe(true);
   });
 

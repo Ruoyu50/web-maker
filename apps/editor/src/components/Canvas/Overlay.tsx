@@ -1,15 +1,14 @@
-import type { Element, Project, Section } from '@mg/schema';
-import { PAGE_WIDTH, stageHeight } from '@mg/schema';
+import { PAGE_WIDTH, PHASES, stageHeight, type Element, type Phase, type Project, type Section } from '@mg/schema';
 import { posedBox } from '../../model/behavior';
-import type { Box, Rect } from '../../model/geometry';
+import { aabb, intersects, type Box, type Rect } from '../../model/geometry';
 import { getElements, selectionBounds } from '../../model/sectionOps';
 import type { HandleDir } from '../../model/transform';
 import { selectSection } from '../../store/actions';
-import { currentSection } from '../../store/selectors';
+import { activeGhost, currentSection } from '../../store/selectors';
 import { useUi } from '../../store/uiStore';
 import { FloatingPanel } from '../Panel/FloatingPanel';
-import { getScroller, sectionRectOnSurface, stageRectToSurface } from './canvasGeom';
-import { drawnBounds, startMove, startResize, startRotate } from './gestures';
+import { getScroller, sectionRectOnSurface, stageRectToSurface, surfaceSize } from './canvasGeom';
+import { startGhostMove, startGhostRotate, startGhostScale, startMove, startResize, startRotate } from './gestures';
 import { useCanvasTick } from './useCanvasTick';
 
 const HANDLES: HandleDir[] = [
@@ -40,8 +39,7 @@ export function Overlay({ project }: { project: Project }) {
   const guides = useUi((s) => s.guides);
   const editing = useUi((s) => s.editingTextId);
   const dragging = useUi((s) => s.dragging);
-
-  const poseEdit = useUi((s) => s.poseEdit);
+  const ghostPhase = useUi((s) => s.ghost);
 
   const section = currentSection(project, sectionId);
   const toSurface = (r: Box | Rect, sid = section?.id): Box | null => {
@@ -50,20 +48,30 @@ export function Overlay({ project }: { project: Project }) {
   };
 
   const selected = section ? getElements(section, selectedIds) : [];
-  // "Set start pose": moving elements are drawn (and edited) in their start pose.
-  const posed = new Set(poseEdit ? selected.filter((e) => e.move).map((e) => e.id) : []);
-  const drawn = (e: Element): Box => (posed.has(e.id) ? posedBox(e) : e);
+  /** The selected ghost: the frame and its handles are on it instead of on the element. */
+  const active = activeGhost(section, selectedIds, ghostPhase);
   const hoverOwner = hoveredId ? project.sections.find((s) => s.elements.some((e) => e.id === hoveredId)) : undefined;
   const hovered = hoverOwner && !selectedIds.includes(hoveredId!) ? hoverOwner.elements.find((e) => e.id === hoveredId) : undefined;
   const single = selected.length === 1 ? selected[0] : undefined;
-  const frameSource: Box | null = single
-    ? drawn(single)
-    : section && selected.length > 1
-      ? { ...(posed.size ? drawnBounds(section, selectedIds, posed)! : selectionBounds(section, selectedIds)!), rotation: 0 }
-      : null;
+  const frameSource: Box | null = active
+    ? posedBox(active.el, active.phase)
+    : single
+      ? single
+      : section && selected.length > 1
+        ? { ...selectionBounds(section, selectedIds)!, rotation: 0 }
+        : null;
   const frame = frameSource && toSurface(frameSource);
-  // Start poses scale uniformly: corners only.
-  const handles = posed.size ? CORNERS : single?.type === 'text' ? TEXT_HANDLES : HANDLES;
+  const ghosts: Ghost[] = section
+    ? selected.flatMap((el) =>
+        PHASES.flatMap((phase) => {
+          const box = el[phase] && toSurface(posedBox(el, phase));
+          const home = box && toSurface(el);
+          return box && home ? [{ el, phase, box, home, active: active?.phase === phase }] : [];
+        }),
+      )
+    : [];
+  // Ghosts scale evenly: corners only.
+  const handles = active ? CORNERS : single?.type === 'text' ? TEXT_HANDLES : HANDLES;
   const sectionBand = section && sectionSelected ? sectionRectOnSurface(section.id) : null;
 
   return (
@@ -73,16 +81,11 @@ export function Overlay({ project }: { project: Project }) {
       ))}
       {sectionBand && <div className="overlay__section" data-testid="section-outline" style={boxStyle({ ...sectionBand, rotation: 0 })} />}
       {hovered && hoverOwner && <Outline box={toSurface(hovered, hoverOwner.id)} className="overlay__hover" />}
-      {selected.length > 1 && selected.map((e) => <Outline key={e.id} box={toSurface(drawn(e))} className="overlay__member" />)}
-      {section && <MotionPaths section={section} movers={selected.filter((e) => e.move)} posed={posed} toSurface={toSurface} />}
+      {(selected.length > 1 || active) && selected.map((e) => <Outline key={e.id} box={toSurface(e)} className="overlay__member" />)}
+      {section && ghosts.length > 0 && <MotionPaths section={section} ghosts={ghosts} />}
       {guides && section && <GuideLines section={section} xs={guides.xs} ys={guides.ys} />}
       {frame && section && (
-        <div className={`overlay__frame ${posed.size ? 'overlay__frame--pose' : ''}`} data-testid="selection-frame" style={boxStyle(frame)}>
-          {posed.size > 0 && (
-            <div className="overlay__pose-tag" style={{ transform: `rotate(${-frame.rotation}deg)` }}>
-              Start pose
-            </div>
-          )}
+        <div className={`overlay__frame ${active ? 'overlay__frame--pose' : ''}`} data-testid="selection-frame" style={boxStyle(frame)}>
           {!editing &&
             CORNERS.map((dir) => (
               <div
@@ -97,7 +100,8 @@ export function Overlay({ project }: { project: Project }) {
                 }}
                 onPointerDown={(e) => {
                   e.stopPropagation();
-                  startRotate(e, section);
+                  if (active) startGhostRotate(e, section, active.el, active.phase);
+                  else startRotate(e, section);
                 }}
               />
             ))}
@@ -114,7 +118,8 @@ export function Overlay({ project }: { project: Project }) {
                 }}
                 onPointerDown={(e) => {
                   e.stopPropagation();
-                  startResize(e, section, dir);
+                  if (active) startGhostScale(e, section, active.el, active.phase);
+                  else startResize(e, section, dir);
                 }}
               />
             ))}
@@ -128,74 +133,103 @@ export function Overlay({ project }: { project: Project }) {
       {marquee && <Outline box={toSurface(marquee.rect, marquee.sectionId)} className="overlay__marquee" />}
       {drawRect && <Outline box={toSurface(drawRect.rect, drawRect.sectionId)} className="overlay__draw" />}
       {!dragging && !editing && (selected.length > 0 || sectionBand) && section && (
-        <FloatingPanel project={project} section={section} anchor={frame ?? sectionBand} />
+        <FloatingPanel project={project} section={section} anchor={frame ?? sectionBand} avoid={[...ghosts.filter((g) => !g.active).map((g) => g.box), ...(active ? [ghosts[0]!.home] : [])]} />
       )}
     </div>
   );
 }
 
-/**
- * Motion paths of the selected moving elements, like After Effects: the start pose, a dashed
- * line and an arrowhead pointing at the end pose.
- * - Normally the element shows its end pose and the engine draws its start pose as a
- *   translucent ghost (RenderOptions.ghostIds); clicking the ghost edits the start pose.
- * - While setting the start pose it's the other way round: the element is drawn posed and
- *   the end pose is a dashed outline.
- */
-function MotionPaths(props: { section: Section; movers: Element[]; posed: Set<string>; toSurface: (r: Box) => Box | null }) {
-  const { section, movers, posed, toSurface } = props;
-  const paths = movers.flatMap((el) => {
-    const start = toSurface(posedBox(el));
-    const end = toSurface(el);
-    return start && end ? [{ el, start, end, a: center(start), b: center(end) }] : [];
-  });
-  if (paths.length === 0) return null;
+/** Where a selected element enters from or leaves to, in surface px. `home` is its normal place. */
+interface Ghost {
+  el: Element;
+  phase: Phase;
+  box: Box;
+  home: Box;
+  active: boolean;
+}
 
-  const onGhostDown = (e: React.PointerEvent, el: Element, end: Box) => {
+const LABELS: Record<Phase, string> = { enter: 'Enter', leave: 'Leave' };
+const TAG = { width: 40, height: 16, gap: 4 };
+
+/**
+ * Motion paths of the selected elements, like After Effects: a ghost where it enters from and
+ * one where it leaves to (drawn by the engine, RenderOptions.ghostIds), each with a name and a
+ * dashed arrow to or from the element. Press a ghost, or its name, to select and drag it.
+ */
+function MotionPaths({ section, ghosts }: { section: Section; ghosts: Ghost[] }) {
+  const onDown = (e: React.PointerEvent, g: Ghost, tag: boolean) => {
     if (e.button !== 0) return;
     e.stopPropagation();
-    // Where the ghost overlaps the element itself, a drag still moves the element.
-    const surface = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
-    if (insideBox(end, e.clientX - surface.left, e.clientY - surface.top)) return startMove(e, section);
-    useUi.getState().select([el.id], section.id);
-    useUi.getState().set({ poseEdit: true });
+    const surface = e.currentTarget.parentElement!.getBoundingClientRect();
+    const overElement = !tag && insideBox(g.home, e.clientX - surface.left, e.clientY - surface.top);
+    // Where a ghost overlaps the element, the element comes first, unless the ghost is selected
+    // already; then a click without dragging goes back to the element.
+    if (overElement && !g.active) return startMove(e, section);
+    startGhostMove(e, section, g.el, g.phase, overElement ? () => useUi.getState().set({ ghost: null }) : undefined);
   };
+  const scroll = (e: React.WheelEvent) => getScroller()?.scrollBy({ top: e.deltaY, left: 0 });
 
   return (
     <>
-      {paths.map(({ el, start, end }) =>
-        posed.has(el.id) ? (
-          <div key={el.id} className="overlay__ghost" data-testid="pose-ghost" style={boxStyle(end)} />
-        ) : (
-          <div
-            key={el.id}
-            className="overlay__ghost-hit"
-            data-testid="motion-ghost"
-            data-el={el.id}
-            title="Start pose: click to edit"
-            style={boxStyle(start)}
-            onPointerDown={(e) => onGhostDown(e, el, end)}
-            onWheel={(e) => getScroller()?.scrollBy({ top: e.deltaY, left: 0 })}
-          />
-        ),
-      )}
       <svg className="overlay__paths" aria-hidden="true">
         <defs>
           <marker id="mg-path-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
             <path d="M0,0 L10,5 L0,10 z" className="overlay__arrow" />
           </marker>
         </defs>
-        {paths.map(({ el, a, b }) => (
-          <g key={el.id} data-testid="motion-path" data-el={el.id}>
-            <circle cx={a.x} cy={a.y} r={3} className="overlay__path-start" />
-            {Math.hypot(b.x - a.x, b.y - a.y) > 4 && (
-              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="overlay__path" markerEnd="url(#mg-path-arrow)" />
-            )}
-          </g>
-        ))}
+        {ghosts.map(({ el, phase, box, home }) => {
+          const [a, b] = phase === 'enter' ? [center(box), center(home)] : [center(home), center(box)];
+          return (
+            <g key={el.id + phase} data-testid="motion-path" data-el={el.id} data-phase={phase}>
+              <circle cx={a.x} cy={a.y} r={3} className="overlay__path-start" />
+              {Math.hypot(b.x - a.x, b.y - a.y) > 4 && (
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="overlay__path" markerEnd="url(#mg-path-arrow)" />
+              )}
+            </g>
+          );
+        })}
       </svg>
+      {ghosts.map((g) => (
+        <div
+          key={g.el.id + g.phase}
+          className={`overlay__ghost ${g.active ? 'overlay__ghost--active' : ''}`}
+          data-testid={`ghost-${g.phase}`}
+          data-el={g.el.id}
+          style={boxStyle(g.box)}
+          onPointerDown={(e) => onDown(e, g, false)}
+          onWheel={scroll}
+        />
+      ))}
+      {ghosts.map((g) => (
+        <div
+          key={g.el.id + g.phase}
+          className="overlay__ghost-tag"
+          data-testid={`ghost-tag-${g.phase}`}
+          style={tagPlace(g)}
+          onPointerDown={(e) => onDown(e, g, true)}
+          onWheel={scroll}
+        >
+          {LABELS[g.phase]}
+        </div>
+      ))}
     </>
   );
+}
+
+/**
+ * Enter's name sits above its ghost and Leave's below, so they never cover each other. While the
+ * element itself is in view they stay in view too, even if the ghost is far away.
+ */
+function tagPlace({ phase, box, home }: Ghost): React.CSSProperties {
+  const r = aabb(box);
+  const size = surfaceSize();
+  let left = r.x;
+  let top = phase === 'enter' ? r.y - TAG.height - TAG.gap : r.y + r.height + TAG.gap;
+  if (intersects(home, { x: 0, y: 0, ...size })) {
+    left = Math.min(Math.max(left, 0), size.width - TAG.width);
+    top = Math.min(Math.max(top, 0), size.height - TAG.height);
+  }
+  return { left, top, width: TAG.width, height: TAG.height };
 }
 
 const center = (b: Box) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });

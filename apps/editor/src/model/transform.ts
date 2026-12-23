@@ -1,12 +1,15 @@
 import type { Element, Section } from '@mg/schema';
+import { keepPoses } from './behavior';
 import { center, normalizeAngle, rotatePoint, rotateVec, type Box, type Point, type Rect } from './geometry';
 import { getElements } from './sectionOps';
 
-/** Move the elements by a delta. */
+/** Move the elements by a delta. Where they enter from and leave to stays put. */
 export function moveElements(section: Section, ids: readonly string[], dx: number, dy: number): void {
   for (const el of getElements(section, ids)) {
-    el.x += dx;
-    el.y += dy;
+    keepPoses(el, () => {
+      el.x += dx;
+      el.y += dy;
+    });
   }
 }
 
@@ -31,8 +34,10 @@ export function scaleElements(section: Section, ids: readonly string[], from: Re
 export function rotateElements(section: Section, ids: readonly string[], pivot: Point, delta: number): void {
   for (const el of getElements(section, ids)) {
     const nc = rotatePoint(center(el), pivot, delta);
-    el.x = nc.x - el.width / 2;
-    el.y = nc.y - el.height / 2;
+    keepPoses(el, () => {
+      el.x = nc.x - el.width / 2;
+      el.y = nc.y - el.height / 2;
+    });
     el.rotation = normalizeAngle(el.rotation + delta);
   }
 }

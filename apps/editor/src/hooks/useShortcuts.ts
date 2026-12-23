@@ -53,7 +53,7 @@ function handleEditKey(e: KeyboardEvent): boolean {
       if (ui.pagesOpen) return run(() => ui.set({ pagesOpen: false }));
       if (ui.tool !== 'move') return run(() => ui.set({ tool: 'move' }));
       if (ui.pagePanelOpen) return run(() => ui.set({ pagePanelOpen: false }));
-      if (ui.poseEdit) return run(() => ui.set({ poseEdit: false }));
+      if (ui.ghost) return run(() => ui.set({ ghost: null }));
       return run(() => act.clearSelection());
   }
 

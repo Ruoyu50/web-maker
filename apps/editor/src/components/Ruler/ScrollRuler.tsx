@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { pageMap, sectionScreens, type Element, type Project, type Section } from '@mg/schema';
+import { pageMap, PHASES, sectionScreens, type Element, type Phase, type Project, type Section } from '@mg/schema';
 import { appearPoint, baseColor, type PageLayout } from '@mg/engine';
 import { trackPointer } from '../../lib/drag';
-import { reorderSection, selectSection, setMoveRange } from '../../store/actions';
+import type { Edge } from '../../model/behavior';
+import { dragMoveTime, reorderSection, selectSection } from '../../store/actions';
 import { useDocument } from '../../store/documentStore';
 import { useUi } from '../../store/uiStore';
 import { getScroller, getView } from '../Canvas/canvasGeom';
@@ -29,8 +30,8 @@ interface Reorder {
  * timeline: the top edge of the window box is the current scroll position.
  * - Sections are blocks with their names; pinned stretches are hatched bands. Drag a name up
  *   or down to reorder the sections (like layers); click it to select the section and go there.
- * - Each "move while scrolling" is a bar from where it starts to where it ends; drag the bar or
- *   its ends to change the range.
+ * - Each element that enters or leaves has a lane showing when it enters, stays and leaves
+ *   (MoveBar); drag the edges to change them.
  * - A dot marks where an Appear plays, a ring where an element fades out.
  * - Click (or drag) anywhere else to jump the page there.
  *
@@ -117,7 +118,7 @@ export function ScrollRuler({ project, readOnly = false }: { project: Project; r
         {k > 0 &&
           project.sections.map((s, i) => {
             const start = map.starts[i]!;
-            const movers = s.elements.filter((el) => el.move);
+            const movers = s.elements.filter((el) => el.enter || el.leave);
             return (
               <div key={s.id}>
                 <div
@@ -146,7 +147,7 @@ export function ScrollRuler({ project, readOnly = false }: { project: Project; r
                   <MoveBar
                     key={el.id}
                     el={el}
-                    sectionId={s.id}
+                    section={s}
                     sectionStart={start}
                     k={k}
                     lane={lane % LANES}
@@ -218,27 +219,32 @@ function Marks({ section, sectionStart, k, layout }: { section: Section; section
   );
 }
 
-function MoveBar(props: { el: Element; sectionId: string; sectionStart: number; k: number; lane: number; selected: boolean; readOnly: boolean }) {
-  const { el, sectionId, sectionStart, k, lane, selected, readOnly } = props;
-  const move = el.move!;
+/**
+ * One element's lane: a bar for Enter, a bar for Leave, and a thin line for the time it stays.
+ * Enter's bar gets stronger downwards and Leave's fades out. Drag a bar's ends to change when
+ * it starts and stops, a bar to move it, or the line to move both.
+ */
+function MoveBar(props: { el: Element; section: Section; sectionStart: number; k: number; lane: number; selected: boolean; readOnly: boolean }) {
+  const { el, section, sectionStart, k, lane, selected, readOnly } = props;
   const color = baseColor(el) ?? 'var(--accent)';
+  const faint = `color-mix(in srgb, ${color} 30%, transparent)`;
+  const place = (from: number, to: number) => ({ top: (sectionStart + from) * k, height: (to - from) * k, left: BAR_LEFT + lane * LANE });
+  const stay = { from: el.enter?.to ?? 0, to: el.leave?.from ?? section.pin };
 
-  const startDrag = (e: React.PointerEvent, edge: 'from' | 'to' | 'both') => {
+  const startDrag = (e: React.PointerEvent, phase: Phase, edge: Edge | 'all') => {
     e.stopPropagation();
     if (e.button !== 0) return;
-    useUi.getState().select([el.id], sectionId);
+    useUi.getState().select([el.id], section.id);
     const y0 = e.clientY;
-    const base = { from: move.from, to: move.to };
     let started = false;
     trackPointer({
       move(ev) {
-        const d = (ev.clientY - y0) / k;
         if (!started) {
           if (Math.abs(ev.clientY - y0) < 2) return;
           started = true;
           useDocument.getState().beginGesture();
         }
-        setMoveRange(sectionId, el.id, base.from + d, base.to + d, edge);
+        dragMoveTime(section.id, el.id, phase, edge, (ev.clientY - y0) / k);
       },
       up() {
         if (started) useDocument.getState().endGesture();
@@ -246,34 +252,40 @@ function MoveBar(props: { el: Element; sectionId: string; sectionStart: number; 
     });
   };
 
-  if (readOnly) {
-    return (
-      <div
-        className="ruler__bar ruler__bar--static"
-        data-testid="ruler-bar"
-        data-el={el.id}
-        style={{ top: (sectionStart + move.from) * k, height: (move.to - move.from) * k, left: BAR_LEFT + lane * LANE, background: color }}
-      />
-    );
-  }
-
   return (
-    <div
-      className={`ruler__bar ${selected ? 'ruler__bar--selected' : ''}`}
-      data-testid="ruler-bar"
-      data-el={el.id}
-      title={`${el.name}: moves from ${fmt(move.from)} to ${fmt(move.to)} screens into its section`}
-      style={{
-        top: (sectionStart + move.from) * k,
-        height: (move.to - move.from) * k,
-        left: BAR_LEFT + lane * LANE,
-        background: color,
-      }}
-      onPointerDown={(e) => startDrag(e, 'both')}
-    >
-      <div className="ruler__handle ruler__handle--from" data-edge="from" onPointerDown={(e) => startDrag(e, 'from')} />
-      <div className="ruler__handle ruler__handle--to" data-edge="to" onPointerDown={(e) => startDrag(e, 'to')} />
-    </div>
+    <>
+      {stay.to > stay.from && (
+        <div
+          className={`ruler__stay ${readOnly ? 'ruler__stay--static' : ''}`}
+          data-testid="ruler-stay"
+          data-el={el.id}
+          title={readOnly ? undefined : `${el.name}: stays from ${fmt(stay.from)} to ${fmt(stay.to)}`}
+          style={{ ...place(stay.from, stay.to), background: color }}
+          onPointerDown={readOnly ? undefined : (e) => startDrag(e, el.enter ? 'enter' : 'leave', 'all')}
+        />
+      )}
+      {PHASES.map((phase) => {
+        const move = el[phase];
+        if (!move) return null;
+        return (
+          <div
+            key={phase}
+            className={`ruler__bar ${selected ? 'ruler__bar--selected' : ''} ${readOnly ? 'ruler__bar--static' : ''}`}
+            data-testid="ruler-bar"
+            data-el={el.id}
+            data-phase={phase}
+            title={readOnly ? undefined : `${el.name}: ${phase === 'enter' ? 'enters' : 'leaves'} from ${fmt(move.from)} to ${fmt(move.to)} screens into its section`}
+            style={{ ...place(move.from, move.to), background: `linear-gradient(${phase === 'enter' ? `${faint}, ${color}` : `${color}, ${faint}`})` }}
+            onPointerDown={readOnly ? undefined : (e) => startDrag(e, phase, 'both')}
+          >
+            {!readOnly &&
+              (['from', 'to'] as const).map((edge) => (
+                <div key={edge} className={`ruler__handle ruler__handle--${edge}`} data-edge={edge} onPointerDown={(e) => startDrag(e, phase, edge)} />
+              ))}
+          </div>
+        );
+      })}
+    </>
   );
 }
 

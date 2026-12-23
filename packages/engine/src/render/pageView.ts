@@ -1,7 +1,7 @@
-import { sectionScreens, stageHeight, stageScreens, type Element, type Project, type Section } from '@mg/schema';
-import { applyMotion, composeVisual, START_POSE } from '../motion/compose';
+import { PHASES, sectionScreens, stageHeight, stageScreens, type Element, type Phase, type Project, type Section } from '@mg/schema';
+import { applyMotion, composeVisual, FAR_POSE } from '../motion/compose';
 import { applyBox, applyVisual, type StyleContext } from './styles';
-import { computeLayout, injectPageCss, type PageLayout } from './layout';
+import { computeLayout, injectPageCss, type PageLayout, type Pasteboard } from './layout';
 
 export const SECTION_ID_ATTR = 'data-mg-section';
 export const ELEMENT_ID_ATTR = 'data-mg-el';
@@ -9,18 +9,17 @@ export const ELEMENT_ID_ATTR = 'data-mg-el';
 export interface RenderOptions {
   /** Rendered but visually suppressed (e.g. text being edited in an overlay). */
   invisibleIds?: ReadonlySet<string>;
-  /** Drawn in their "Move while scrolling" start pose instead of their normal pose. */
-  posedIds?: ReadonlySet<string>;
   /**
-   * Also drawn as a translucent copy in their start pose, behind everything (the editor's
-   * motion path). The copy has no element id and ignores the pointer.
+   * Also drawn as translucent copies where they enter from and leave to (the editor's motion
+   * path). The copies show outside the page too, have no element id and ignore the pointer.
    */
   ghostIds?: ReadonlySet<string>;
 }
 
 export const GHOST_ATTR = 'data-mg-ghost';
-/** Opacity of a start-pose ghost, whatever the start pose's own opacity. */
-export const GHOST_OPACITY = 0.35;
+export const GHOST_PHASE_ATTR = 'data-mg-phase';
+/** A ghost is always see-through and always visible, but still shows how opaque its pose is. */
+export const ghostOpacity = (opacity: number) => 0.2 + 0.35 * opacity;
 
 /**
  * The whole project as one tall page. Used by the editor canvas (in both Edit and Preview)
@@ -31,8 +30,11 @@ export interface PageView {
   readonly layout: PageLayout;
   /** Render or patch the page. Sections and elements are reused by id. */
   update(project: Project, options?: RenderOptions): void;
-  /** Size of the scrolling viewport (window or the editor's scroller), CSS px. */
-  setViewport(width: number, height: number): void;
+  /**
+   * Size of the scrolling viewport (window or the editor's scroller), CSS px. With a
+   * `pasteboard` the page is smaller than the viewport, with that empty space around it.
+   */
+  setViewport(width: number, height: number, pasteboard?: Pasteboard): void;
   sectionNode(id: string): HTMLElement | undefined;
   stageNode(id: string): HTMLElement | undefined;
   elementNode(id: string): HTMLElement | undefined;
@@ -43,6 +45,8 @@ interface SectionEntry {
   section: HTMLElement;
   frame: HTMLElement;
   stage: HTMLElement;
+  /** Holds the section's ghosts, unclipped and above the page; only while there are any. */
+  ghosts?: { layer: HTMLElement; frame: HTMLElement; stage: HTMLElement };
 }
 
 interface NodeEntry {
@@ -91,17 +95,43 @@ export function createPageView(host: HTMLElement): PageView {
     return node;
   }
 
-  function ghostFor(el: Element): HTMLElement {
-    const existing = ghosts.get(el.id);
+  function ghostFor(el: Element, phase: Phase): HTMLElement {
+    const key = `${el.id} ${phase}`;
+    usedGhosts.add(key);
+    const existing = ghosts.get(key);
     if (existing && existing.type === el.type) return existing.node;
     existing?.node.remove();
     const node = doc.createElement('div');
     node.className = `mg-el mg-el--${el.type}`;
     node.setAttribute(GHOST_ATTR, el.id);
-    node.setAttribute('aria-hidden', 'true');
-    node.style.pointerEvents = 'none';
-    ghosts.set(el.id, { node, type: el.type });
+    node.setAttribute(GHOST_PHASE_ATTR, phase);
+    ghosts.set(key, { node, type: el.type });
     return node;
+  }
+
+  /** The ghosts lie over the section in a frame like its own, so they pin and scroll with it. */
+  function renderGhosts(entry: SectionEntry, s: Section, nodes: HTMLElement[]): void {
+    if (nodes.length === 0) {
+      entry.ghosts?.layer.remove();
+      entry.ghosts = undefined;
+      return;
+    }
+    if (!entry.ghosts) {
+      const make = (className: string) => Object.assign(doc.createElement('div'), { className });
+      entry.ghosts = { layer: make('mg-ghosts'), frame: make('mg-frame'), stage: make('mg-stage') };
+      entry.ghosts.layer.setAttribute('aria-hidden', 'true');
+      entry.ghosts.frame.appendChild(entry.ghosts.stage);
+      entry.ghosts.layer.appendChild(entry.ghosts.frame);
+      entry.section.appendChild(entry.ghosts.layer);
+    }
+    sizeFrame(entry.ghosts.frame, entry.ghosts.stage, s);
+    reorder(entry.ghosts.stage, nodes);
+  }
+
+  function sizeFrame(frame: HTMLElement, stage: HTMLElement, s: Section): void {
+    frame.style.height = `calc(var(--mg-vh) * ${stageScreens(s)})`;
+    frame.classList.toggle('mg-frame--pinned', s.pin > 0);
+    stage.style.height = `${stageHeight(s)}px`;
   }
 
   function renderSection(s: Section, ctx: StyleContext, options: RenderOptions): HTMLElement {
@@ -110,29 +140,29 @@ export function createPageView(host: HTMLElement): PageView {
     // A pinned section is a tall wrapper (1 + pin screens) whose one-screen frame sticks to
     // the top of the window while the wrapper scrolls past.
     entry.section.style.height = `calc(var(--mg-vh) * ${sectionScreens(s)})`;
-    entry.frame.style.height = `calc(var(--mg-vh) * ${stageScreens(s)})`;
-    entry.frame.classList.toggle('mg-frame--pinned', s.pin > 0);
-    entry.stage.style.height = `${stageHeight(s)}px`;
+    sizeFrame(entry.frame, entry.stage, s);
     const children: HTMLElement[] = [];
-    const behind: HTMLElement[] = [];
+    const ghostNodes: HTMLElement[] = [];
     for (const el of s.elements) {
       const node = nodeFor(el);
       applyBox(node, el);
       applyVisual(node, el, ctx);
-      if (el.move && options.posedIds?.has(el.id)) applyMotion(node, el, composeVisual(el, START_POSE));
       node.style.visibility = options.invisibleIds?.has(el.id) ? 'hidden' : '';
       children.push(node);
-      if (el.move && options.ghostIds?.has(el.id)) {
-        const ghost = ghostFor(el);
+      if (!options.ghostIds?.has(el.id)) continue;
+      for (const phase of PHASES) {
+        const move = el[phase];
+        if (!move) continue;
+        const ghost = ghostFor(el, phase);
         applyBox(ghost, el);
         applyVisual(ghost, el, ctx);
-        applyMotion(ghost, el, composeVisual(el, START_POSE));
-        ghost.style.opacity = String(GHOST_OPACITY);
-        behind.push(ghost);
-        usedGhosts.add(el.id);
+        applyMotion(ghost, el, composeVisual(el, FAR_POSE[phase]));
+        ghost.style.opacity = String(ghostOpacity(move.pose.opacity));
+        ghostNodes.push(ghost);
       }
     }
-    reorder(entry.stage, [...behind, ...children]);
+    reorder(entry.stage, children);
+    renderGhosts(entry, s, ghostNodes);
     return entry.section;
   }
 
@@ -169,10 +199,13 @@ export function createPageView(host: HTMLElement): PageView {
       return layout;
     },
     update,
-    setViewport(width, height) {
-      layout = computeLayout(width, height);
+    setViewport(width, height, pasteboard) {
+      layout = computeLayout(width, height, pasteboard);
       root.style.setProperty('--mg-vh', `${layout.screen}px`);
       root.style.setProperty('--mg-s', String(layout.scale));
+      root.classList.toggle('mg-page--pasteboard', !!pasteboard);
+      root.style.setProperty('--mg-top', `${layout.marginY}px`);
+      root.style.padding = pasteboard ? `${layout.marginY}px ${layout.marginX}px` : '';
     },
     sectionNode: (id) => sections.get(id)?.section,
     stageNode: (id) => sections.get(id)?.stage,

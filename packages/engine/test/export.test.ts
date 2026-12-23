@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createProject, createText, scrubEase } from '@mg/schema';
-import { appearPoint, buildExportHtml, computeLayout, PAGE_CSS, PROJECT_DATA_ID } from '../src';
+import { createEllipse, createProject, createText, leaveEase, scrubEase } from '@mg/schema';
+import { appearPoint, buildExportHtml, computeLayout, PAGE_CSS, PROJECT_DATA_ID, windowShift } from '../src';
 
 describe('buildExportHtml', () => {
   it('inlines the page CSS, the data and the runtime, and nothing can close a tag early', () => {
@@ -36,5 +36,35 @@ describe('scrubEase', () => {
     expect(scrubEase('back.out(1.7)')).toBe('power2.out');
     expect(scrubEase('elastic.out(1,0.5)')).toBe('power2.out');
     expect(scrubEase('power3.inOut')).toBe('power3.inOut');
+  });
+});
+
+describe('leaveEase', () => {
+  it('is the reverse of the ease Enter uses', () => {
+    expect(leaveEase('power2.out')).toBe('power2.in');
+    expect(leaveEase('back.out(1.7)')).toBe('power2.in');
+    expect(leaveEase('power3.inOut')).toBe('power3.inOut');
+    expect(leaveEase('linear')).toBe('linear');
+  });
+});
+
+describe('windowShift', () => {
+  const section = { height: 1, pin: 2 };
+  const el = createEllipse({ x: 600, y: 300, width: 200, height: 200 });
+  const move = (dx: number, dy: number, clearWindow = true) => ({
+    pose: { dx, dy, scale: 1, rotate: 0, opacity: 1, color: null }, from: 0, to: 1, clearWindow,
+  });
+  const wide = computeLayout(1840, 900); // 200 px of background on each side of the page
+
+  it('pushes a pose outside the page out of a wider or taller window', () => {
+    expect(windowShift(section, el, move(-840, 0), wide, 1840)).toEqual({ x: -200, y: 0 });
+    expect(windowShift(section, el, move(840, 0), wide, 1840)).toEqual({ x: 200, y: 0 });
+    expect(windowShift(section, el, move(0, -600), computeLayout(1440, 1100), 1440)).toEqual({ x: 0, y: -100 });
+  });
+
+  it('leaves alone poses on the page, windows of the page’s shape, and moves from older pages', () => {
+    expect(windowShift(section, el, move(-750, 0), wide, 1840)).toEqual({ x: 0, y: 0 });
+    expect(windowShift(section, el, move(-840, 0), computeLayout(1440, 900), 1440)).toEqual({ x: 0, y: 0 });
+    expect(windowShift(section, el, move(-840, 0, false), wide, 1840)).toEqual({ x: 0, y: 0 });
   });
 });

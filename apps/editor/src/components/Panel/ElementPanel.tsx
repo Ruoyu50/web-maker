@@ -6,7 +6,8 @@ import { ColorField } from '../fields/ColorField';
 import { NumberField } from '../fields/NumberField';
 import { Segmented } from '../fields/Segmented';
 import { shared } from '../fields/mixed';
-import { ScrollFields, StartPoseFields } from './ScrollFields';
+import { activeGhost } from '../../store/selectors';
+import { PoseFields, ScrollFields } from './ScrollFields';
 
 const TITLES: Record<Element['type'], string> = { rect: 'Rectangle', ellipse: 'Circle', text: 'Text', image: 'Image' };
 
@@ -19,19 +20,19 @@ const ROLES: { value: TextRole; label: string; title: string }[] = [
 /** Style of the selected element(s). Type-specific fields show when all selected share a type. */
 export function ElementPanel({ project, section }: { project: Project; section: Section }) {
   const ids = useUi((s) => s.selectedIds);
-  const poseEdit = useUi((s) => s.poseEdit);
+  const ghostPhase = useUi((s) => s.ghost);
   const els = getElements(section, ids);
   if (els.length === 0) return null;
   const type = shared(els, (e) => e.type);
   const title = els.length === 1 ? TITLES[els[0]!.type] : `${els.length} elements`;
   const palette = project.palette;
-  const posing = poseEdit && els.some((e) => e.move);
+  const ghost = activeGhost(section, ids, ghostPhase);
 
-  if (posing) {
+  if (ghost) {
     return (
       <>
-        <header className="floating-panel__title">{title} · start pose</header>
-        <StartPoseFields project={project} els={els} />
+        <header className="floating-panel__title">{title} · {ghost.phase === 'enter' ? 'Enter' : 'Leave'}</header>
+        <PoseFields project={project} el={ghost.el} phase={ghost.phase} />
       </>
     );
   }
@@ -72,7 +73,7 @@ export function ElementPanel({ project, section }: { project: Project; section: 
         </>
       )}
       <NumberField label="Opacity" value={shared(els, (e) => e.opacity)} scale={100} min={0} max={1} suffix="%" onChange={(f, live) => editSelected((e) => { e.opacity = f(e.opacity); }, live)} testId="field-opacity" />
-      <ScrollFields els={els} />
+      <ScrollFields els={els} section={section} />
       <div className="floating-panel__actions">
         <button title="Duplicate (⌘D)" onClick={duplicateSelection}>Duplicate</button>
         <button title="Bring forward (⌘])" aria-label="Bring forward" onClick={() => zOrder('forward')}>↑</button>

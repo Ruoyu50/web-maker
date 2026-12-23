@@ -7,24 +7,26 @@ import {
   defaultFeel,
   MAX_PIN,
   OVERSHOOT_EASES,
+  PHASES,
   pageMap,
   PAGE_WIDTH,
   SCREEN_HEIGHT,
   type Asset,
   type Element,
   type FeelName,
+  type Phase,
   type Pose,
   type Project,
   type Section,
 } from '@mg/schema';
 import type { Draft } from 'immer';
-import { defaultFadeOut, defaultMove, MIN_RANGE, setRange } from '../model/behavior';
+import { addMove, defaultFadeOut, defaultRange, fitToPin, setRange, shiftRanges, snapRange, type Edge } from '../model/behavior';
 import { copyElements, pasteElements, type ClipboardPayload } from '../model/clipboard';
 import type { Rect } from '../model/geometry';
 import { deleteElements, findSection, reorderZ, transferElements, type ZOrderOp } from '../model/sectionOps';
 import { moveElements } from '../model/transform';
 import { useDocument } from './documentStore';
-import { currentSection } from './selectors';
+import { activeGhost, currentSection } from './selectors';
 import { useUi } from './uiStore';
 
 /*
@@ -33,6 +35,8 @@ import { useUi } from './uiStore';
  */
 
 const PASTE_OFFSET = 20;
+/** Screens a section stays pinned for when pinning is turned on. */
+export const DEFAULT_PIN = 2;
 let clipboard: ClipboardPayload | null = null;
 
 /** Where to put new things: a section and a point in its stage. */
@@ -75,7 +79,7 @@ export function selectSection(id: string): void {
 }
 
 export function clearSelection(): void {
-  useUi.getState().set({ selectedIds: [], sectionSelected: false, editingTextId: null, poseEdit: false });
+  useUi.getState().set({ selectedIds: [], sectionSelected: false, editingTextId: null });
 }
 
 // ---------- create ----------
@@ -136,9 +140,12 @@ export function addImages(assets: Asset[], at?: Placement): void {
 
 // ---------- edit selection ----------
 
+/** Delete the selection. With a ghost selected, only that Enter or Leave goes. */
 export function deleteSelection(): void {
   const { selected, section, project } = ctx();
   const ui = useUi.getState();
+  const ghost = activeGhost(section, selected, ui.ghost);
+  if (ghost) return setMoving(ghost.phase, false);
   if (selected.length === 0) {
     if (ui.sectionSelected && section && project && project.sections.length > 1) deleteSection(section.id);
     return;
@@ -147,9 +154,16 @@ export function deleteSelection(): void {
   useUi.getState().select([]);
 }
 
+/** Move the selection a little: the selected ghost, or the elements. */
 export function nudge(dx: number, dy: number): void {
-  const { selected } = ctx();
-  if (selected.length) editSection((s) => moveElements(s, selected, dx, dy));
+  const { selected, section } = ctx();
+  const ghost = activeGhost(section, selected, useUi.getState().ghost);
+  if (ghost) {
+    editPose(ghost.phase, (pose) => {
+      pose.dx += dx;
+      pose.dy += dy;
+    });
+  } else if (selected.length) editSection((s) => moveElements(s, selected, dx, dy));
 }
 
 export function copySelection(): void {
@@ -160,6 +174,7 @@ export function copySelection(): void {
 
 export function cutSelection(): void {
   copySelection();
+  useUi.getState().set({ ghost: null });
   deleteSelection();
 }
 
@@ -200,11 +215,21 @@ export function editSelected(apply: (el: Draft<Element>) => void, live = false):
 
 /**
  * Move elements into another section (dropped there), shifting y by `dy` stage px.
- * Applied on top of the current state, so inside a drag it keeps the drag's offset.
+ * Applied on top of the current state, so inside a drag it keeps the drag's offset. Their Enter
+ * and Leave poses come along: `before` has them as they were before the drag.
  */
-export function moveToSection(ids: string[], fromId: string, toId: string, dy: number): void {
+export function moveToSection(ids: string[], fromId: string, toId: string, dy: number, before: Section): void {
   useDocument.getState().commit((p) => {
-    transferElements(findSection(p, fromId), findSection(p, toId), ids, dy);
+    const from = findSection(p, fromId);
+    for (const old of before.elements) {
+      const el = ids.includes(old.id) && from.elements.find((e) => e.id === old.id);
+      if (!el) continue;
+      for (const phase of PHASES) {
+        const pose = old[phase]?.pose;
+        if (pose && el[phase]) Object.assign(el[phase]!.pose, { dx: pose.dx, dy: pose.dy });
+      }
+    }
+    transferElements(from, findSection(p, toId), ids, dy);
   });
 }
 
@@ -279,16 +304,29 @@ export function setPin(id: string, pin: number | ((old: number) => number), live
   updateSection(
     id,
     (s) => {
-      const next = typeof pin === 'function' ? pin(s.pin) : pin;
+      const old = s.pin;
+      const next = typeof pin === 'function' ? pin(old) : pin;
       s.pin = Math.max(0, Math.min(MAX_PIN, Math.round(next * 2) / 2));
       if (s.pin > 0) s.height = 1;
-      // Moves that ran over the whole old pinned stretch follow its new length.
-      for (const el of s.elements) {
-        if (el.move && s.pin > 0 && el.move.to > s.pin) el.move.to = Math.max(el.move.from + MIN_RANGE, s.pin);
-      }
+      for (const el of s.elements) fitToPin(el, old, s.pin);
     },
     live,
   );
+}
+
+/** Pin the current section and spread the selected elements' moves over the pinned stretch. */
+export function pinForMoves(): void {
+  const { section, selected } = ctx();
+  if (!section) return;
+  updateSection(section.id, (s) => {
+    s.pin = DEFAULT_PIN;
+    s.height = 1;
+    for (const el of s.elements) {
+      if (!selected.includes(el.id)) continue;
+      // The default ranges of a pinned stretch never meet, so the old ones don't matter.
+      for (const phase of PHASES) if (el[phase]) Object.assign(el[phase]!, defaultRange(el, phase, s, 0));
+    }
+  });
 }
 
 /** Where the current section starts on the page, in screens. */
@@ -299,23 +337,22 @@ function currentSectionStart(): number {
 }
 
 /**
- * Turn "Move while scrolling" on (with a default start pose and range) or off. A move can't
- * overshoot, so a Bouncy (or overshooting custom) feel becomes Smooth.
+ * Turn Enter or Leave on (with a default pose and range) or off. A move can't overshoot, so a
+ * Bouncy (or overshooting custom) feel becomes Smooth.
  */
-export function setMoving(on: boolean): void {
-  const { project, section } = ctx();
-  if (!project || !section) return;
+export function setMoving(phase: Phase, on: boolean): void {
+  const { section } = ctx();
+  if (!section) return;
   const start = currentSectionStart();
   editSelected((el) => {
     if (!on) {
-      el.move = null;
+      el[phase] = null;
       return;
     }
-    if (!el.move) el.move = defaultMove(el, section, start);
+    addMove(el, phase, section, start);
     if (OVERSHOOT_EASES.includes(el.feel.ease)) el.feel = defaultFeel('smooth');
   });
-  // Turning it on goes straight to setting the start pose.
-  useUi.getState().set({ poseEdit: on });
+  if (!on && useUi.getState().ghost === phase) useUi.getState().set({ ghost: null });
 }
 
 /** "Fade out after": on (at a sensible point) or off. */
@@ -329,15 +366,33 @@ export function setFadingOut(on: boolean): void {
   });
 }
 
-/** Edit the start pose of the selected moving elements. */
-export function editStartPose(apply: (pose: Draft<Pose>, el: Draft<Element>) => void, live = false): void {
+/** Edit where the selected elements enter from or leave to. */
+export function editPose(phase: Phase, apply: (pose: Draft<Pose>, el: Draft<Element>) => void, live = false): void {
   editSelected((el) => {
-    if (el.move) apply(el.move.start, el);
+    const move = el[phase];
+    if (!move) return;
+    const { dx, dy } = move.pose;
+    apply(move.pose, el);
+    if (move.pose.dx !== dx || move.pose.dy !== dy) move.clearWindow = true;
   }, live);
 }
 
-/** Change one element's scroll range (the ruler's bar and handles). Always part of a gesture. */
-export function setMoveRange(sectionId: string, id: string, from: number, to: number, edge: 'from' | 'to' | 'both'): void {
+/** Type or scrub when the selected elements enter or leave. */
+export function editMoveTime(phase: Phase, edge: 'from' | 'to', change: (old: number) => number, live = false): void {
+  const minFrom = -currentSectionStart();
+  editSelected((el) => {
+    const move = el[phase];
+    if (!move) return;
+    const v = Math.round(change(move[edge]) * 10) / 10;
+    setRange(el, phase, v, v, edge, minFrom);
+  }, live);
+}
+
+/**
+ * Drag on the ruler: one end of a move, a whole move, or ('all') Enter and Leave together, by
+ * `delta` screens. Always part of a gesture.
+ */
+export function dragMoveTime(sectionId: string, id: string, phase: Phase, edge: Edge | 'all', delta: number): void {
   const project = useDocument.getState().project;
   const index = project?.sections.findIndex((s) => s.id === sectionId) ?? -1;
   if (!project || index < 0) return;
@@ -345,7 +400,11 @@ export function setMoveRange(sectionId: string, id: string, from: number, to: nu
   useDocument.getState().updateGesture((p) => {
     const s = findSection(p, sectionId);
     const el = s.elements.find((e) => e.id === id);
-    if (el?.move) setRange(el.move, s, from, to, edge, minFrom);
+    const move = el?.[phase];
+    if (!el || !move) return;
+    const from = snapRange(move.from + delta, s);
+    if (edge === 'all') shiftRanges(el, from - move.from, minFrom);
+    else setRange(el, phase, from, snapRange(move.to + delta, s), edge, minFrom);
   });
 }
 

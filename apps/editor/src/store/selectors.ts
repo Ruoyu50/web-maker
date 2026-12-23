@@ -1,4 +1,4 @@
-import type { Element, Project, Section } from '@mg/schema';
+import type { Element, Phase, Project, Section } from '@mg/schema';
 import { useDocument } from './documentStore';
 import { useUi } from './uiStore';
 
@@ -28,4 +28,11 @@ export function useSelectedElements(): Element[] {
   const section = useCurrentSection();
   const ids = useUi((s) => s.selectedIds);
   return selectedElements(section, ids);
+}
+
+/** The selected ghost, if there is one: the element and which of its moves. */
+export function activeGhost(section: Section | null, ids: readonly string[], phase: Phase | null): { el: Element; phase: Phase } | null {
+  if (!phase || ids.length !== 1) return null;
+  const el = section?.elements.find((e) => e.id === ids[0]);
+  return el?.[phase] ? { el, phase } : null;
 }

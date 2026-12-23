@@ -31,7 +31,7 @@ export async function load(page: Page, project: Project) {
 export async function stagePoint(page: Page, sectionIndex: number, x: number, y: number) {
   return page.evaluate(
     ({ i, x, y }) => {
-      const stage = document.querySelectorAll('.mg-stage')[i]!.getBoundingClientRect();
+      const stage = document.querySelectorAll('.mg-section > .mg-frame > .mg-stage')[i]!.getBoundingClientRect();
       const s = stage.width / 1440;
       return { x: stage.left + x * s, y: stage.top + y * s };
     },
@@ -54,11 +54,24 @@ export async function scrollTo(page: Page, top: number) {
   }, top);
 }
 
-/** Where a section's top is, in screens from the top of the viewport (negative = scrolled past). */
+/** One screen of the page and the empty space above it, in CSS px (in Edit the page is drawn smaller). */
+export async function pageSize(page: Page): Promise<{ screen: number; top: number }> {
+  return scroller(page).evaluate((el) => {
+    const style = getComputedStyle(el.querySelector('.mg-page')!);
+    return { screen: parseFloat(style.getPropertyValue('--mg-vh')), top: parseFloat(style.paddingTop) };
+  });
+}
+
+/** Scroll position in screens. */
+export const scrolled = async (page: Page) => (await scroller(page).evaluate((el) => el.scrollTop)) / (await pageSize(page)).screen;
+
+export async function scrollScreens(page: Page, screens: number) {
+  await scrollTo(page, (await pageSize(page)).screen * screens);
+}
+
+/** Where a section's top is, in screens from the top of the page's place (negative = scrolled past). */
 export async function sectionOffset(page: Page, index: number): Promise<number> {
-  return scroller(page).evaluate((el, i) => {
-    const sec = el.querySelectorAll('.mg-section')[i]!.getBoundingClientRect();
-    const view = el.getBoundingClientRect();
-    return (sec.top - view.top) / el.clientHeight;
-  }, index);
+  const { screen, top } = await pageSize(page);
+  const y = await scroller(page).evaluate((el, i) => el.querySelectorAll('.mg-section')[i]!.getBoundingClientRect().top - el.getBoundingClientRect().top, index);
+  return (y - top) / screen;
 }

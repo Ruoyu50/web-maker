@@ -72,7 +72,7 @@ function gather(): Section {
   ];
   const balls = starts.map((b, i) => {
     const ball = id(createEllipse({ name: `Ball ${i + 1}`, x: b.x, y: 280, width: 200, height: 200, fill: ORANGE }), `el_ball_${i + 1}`);
-    ball.move = { start: { dx: b.dx, dy: b.dy, scale: b.scale, rotate: 0, opacity: 1, color: b.color }, from: b.from, to: b.to };
+    ball.enter = { pose: { dx: b.dx, dy: b.dy, scale: b.scale, rotate: 0, opacity: 1, color: b.color }, from: b.from, to: b.to, clearWindow: true };
     ball.feel = defaultFeel(b.feel);
     return ball;
   });
@@ -82,7 +82,7 @@ function gather(): Section {
   const alone = text('el_caption_alone', { ...box, name: 'Caption: alone', text: 'Three on their own.' });
   alone.appear = { type: 'none', stagger: false, fadeOut: 1 };
   const together = text('el_caption_together', { ...box, name: 'Caption: together', text: 'Better together.' });
-  together.move = { start: { dx: 0, dy: 40, scale: 1, rotate: 0, opacity: 0, color: null }, from: 1, to: 1.4 };
+  together.enter = { pose: { dx: 0, dy: 40, scale: 1, rotate: 0, opacity: 0, color: null }, from: 1, to: 1.4, clearWindow: true };
 
   s.elements.push(label, ...balls, alone, together);
   return s;

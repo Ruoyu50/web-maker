@@ -31,7 +31,7 @@ beforeEach(async () => {
   await storage.save(a);
   await storage.save(b);
   doc().load(a);
-  useUi.getState().set({ sectionId: a.sections[0]!.id, selectedIds: [], poseEdit: false, problem: null, switching: false });
+  useUi.getState().set({ sectionId: a.sections[0]!.id, selectedIds: [], ghost: null, problem: null, switching: false });
   autosave = startAutosave(storage, DELAY);
   scrolledToTop = 0;
   initPages(storage, autosave, () => scrolledToTop++);
@@ -87,13 +87,13 @@ describe('switching pages', () => {
 
   it('starts with a clean slate', async () => {
     rename('A2');
-    useUi.getState().set({ selectedIds: ['x'], poseEdit: true, sectionSelected: true, tool: 'rect' });
+    useUi.getState().set({ selectedIds: ['x'], ghost: 'enter', sectionSelected: true, tool: 'rect' });
     await openPageById(b.id, 'B');
     expect(scrolledToTop).toBe(1);
     expect(doc().past).toEqual([]);
     expect(doc().future).toEqual([]);
     expect(useUi.getState()).toMatchObject({
-      sectionId: b.sections[0]!.id, selectedIds: [], poseEdit: false, sectionSelected: false, tool: 'move', switching: false,
+      sectionId: b.sections[0]!.id, selectedIds: [], ghost: null, sectionSelected: false, tool: 'move', switching: false,
     });
     doc().undo();
     expect(current().id).toBe(b.id);

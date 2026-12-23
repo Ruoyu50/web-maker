@@ -21,7 +21,8 @@ Pages autosave to the browser's IndexedDB; the last used page opens on launch.
 ## Use
 
 - **The canvas is the page.** Scroll it like a web page. Each section has a label in its
-  top-left corner.
+  top-left corner. While editing there is empty space around the page, so things can be placed
+  outside it; Preview and the export fill the window.
 - **Sections:** **+ Section** adds one after the current section. Click a section's label (or
   empty space in it) to set its name, height in screens and background, move it, or delete it.
 - **Elements:**
@@ -41,16 +42,20 @@ Pages autosave to the browser's IndexedDB; the last used page opens on launch.
   - **Appear:** in the element panel's **Scroll** group: Fade, Rise, Pop or Scale as the
     element comes into view. **Stagger with others** makes elements that enter together
     appear one after another.
-  - **Move while scrolling:** the element's normal position is where it ends. **Set start
-    pose** lets you drag, scale (corners), rotate and recolor it into where it starts.
+  - **Enter, stay, leave:** the element stays where you put it. Tick **Enter** and it comes from
+    somewhere else, tick **Leave** and it goes somewhere else; use either or both. They play as
+    the page scrolls down, and backwards as it scrolls up. With the element selected, each shows
+    as a translucent ghost with its name and a dashed arrow. Drag the ghosts and the element
+    independently, also right out of the page. A selected ghost can be scaled (corners),
+    rotated, recolored and made more transparent; **Esc** goes back to the element.
+    An element can only stay in place in a pinned section: the panel says so if it isn't, and
+    pins it in one click.
   - **Speed:** parallax. Below 1× the element lags (feels far); above 1× it runs ahead.
   - **Feel:** Smooth / Snappy / Bouncy / Heavy. **Advanced** shows duration and ease.
   - **Fade out after:** fades the element out once the page has scrolled that many screens into
     its section, and back in above that point (e.g. a caption swap).
-  - **Motion path:** a selected moving element shows its start pose as a translucent ghost
-    with a dashed arrow to where it ends. Click the ghost to edit the start pose.
-- **Scroll ruler** (right side): the whole page with section names, pinned stretches and one bar
-  per move. Drag a bar or its ends to change when the move happens. Dots mark where things
+- **Scroll ruler** (right side): the whole page with section names, pinned stretches and, for
+  each moving element, when it enters, stays and leaves. Drag the edges to change them. Dots mark where things
   appear, rings where they fade out. Drag a section's name to reorder sections; click it to go
   there. Click anywhere else to jump there.
 - **Preview:** press **Tab** (or the Preview button) to hide all editing UI and scroll the page

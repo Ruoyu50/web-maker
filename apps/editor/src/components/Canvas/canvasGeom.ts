@@ -1,5 +1,6 @@
 import { PAGE_WIDTH } from '@mg/schema';
 import { ELEMENT_ID_ATTR, SECTION_ID_ATTR, type PageView } from '@mg/engine';
+import { PASTEBOARD } from '../../model/behavior';
 import type { Point, Rect } from '../../model/geometry';
 import type { Placement } from '../../store/actions';
 import { useUi, type Mode } from '../../store/uiStore';
@@ -8,6 +9,9 @@ import { useUi, type Mode } from '../../store/uiStore';
  * Mapping between the screen and the page. The page is rendered by the engine inside a
  * scroller; each section's stage is scaled by `view.layout.scale`. "Surface" coordinates are
  * relative to the canvas box (the non-scrolling parent the overlay is drawn in).
+ *
+ * In Edit the page is drawn smaller, with empty space (the pasteboard) around it, so things can
+ * be placed outside it. Preview fills the canvas.
  */
 
 let view: PageView | null = null;
@@ -22,6 +26,12 @@ export function registerCanvas(v: PageView | null, sc: HTMLElement | null, surf:
 
 export const getView = () => view;
 export const getScroller = () => scroller;
+
+/** Size the page to the canvas, for the current mode. */
+export function fitPage(): void {
+  if (!view || !scroller) return;
+  view.setViewport(scroller.clientWidth, scroller.clientHeight, useUi.getState().mode === 'edit' ? PASTEBOARD : undefined);
+}
 
 /** Client position and scale of a section's stage origin. */
 export function stageFrame(sectionId: string): { left: number; top: number; scale: number } | null {
@@ -97,11 +107,11 @@ export function visibleCenter(): Placement | null {
   return { sectionId, x: Math.min(PAGE_WIDTH, Math.max(0, p.x)), y: Math.max(0, p.y) };
 }
 
-/** Scroll so a section's top is at the top of the viewport. */
+/** Scroll so a section's top is where the page's top is before scrolling. */
 export function scrollToSection(sectionId: string): void {
   const node = view?.sectionNode(sectionId);
   if (!node || !scroller) return;
-  scroller.scrollTop += node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  scroller.scrollTop += node.getBoundingClientRect().top - scroller.getBoundingClientRect().top - (view?.layout.marginY ?? 0);
 }
 
 /**
@@ -114,7 +124,7 @@ export function setMode(mode: Mode): void {
   const ui = useUi.getState();
   if (ui.mode === mode) return;
   if (scroller && view) pendingScreens = scroller.scrollTop / view.layout.screen;
-  ui.set({ mode, editingTextId: null, hoveredId: null, marquee: null, drawRect: null, guides: null, pagePanelOpen: false, pagesOpen: false, poseEdit: false });
+  ui.set({ mode, editingTextId: null, hoveredId: null, marquee: null, drawRect: null, guides: null, pagePanelOpen: false, pagesOpen: false, ghost: null });
 }
 
 export const toggleMode = () => setMode(useUi.getState().mode === 'edit' ? 'preview' : 'edit');

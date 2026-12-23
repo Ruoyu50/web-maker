@@ -2,9 +2,9 @@ import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { createEllipse, createProject, createSection, type Project } from '@mg/schema';
+import { createProject, createSection, type Project } from '@mg/schema';
 import { createSampleProject } from '../apps/editor/src/sample/threeOrangeBalls';
-import { drag, load, openEditor, scroller, stagePoint, state } from './helpers';
+import { load, openEditor, scrolled, scroller, scrollScreens as inEditor, state } from './helpers';
 
 const SAMPLE_FILE = resolve(__dirname, '../samples/three-orange-balls.html');
 const BALLS = ['el_ball_1', 'el_ball_2', 'el_ball_3'];
@@ -34,7 +34,7 @@ async function gather(page: Page, where: Where) {
 }
 
 async function scrollScreens(page: Page, where: Where, n: number) {
-  if (where === 'editor') await scroller(page).evaluate((el, n) => (el.scrollTop = el.clientHeight * n), n);
+  if (where === 'editor') await inEditor(page, n);
   else await page.evaluate((n) => window.scrollTo(0, window.innerHeight * n), n);
 }
 
@@ -112,7 +112,7 @@ test.describe('editor', () => {
     const s = await state(page);
     expect(s.sectionId).toBe(p.sections[2]!.id);
     await expect(page.getByTestId('section-outline')).toBeVisible();
-    expect(await scroller(page).evaluate((el) => el.scrollTop / el.clientHeight)).toBeCloseTo(2, 1);
+    expect(await scrolled(page)).toBeCloseTo(2, 1);
   });
 
   test('G in Preview shows and hides section guides and the ruler, without moving the page', async ({ page }) => {
@@ -139,7 +139,7 @@ test.describe('editor', () => {
     // Still a navigator: click at 2/6 of the track → the window's top at screen 2.
     const track = (await ruler.locator('.ruler__track').boundingBox())!;
     await page.mouse.click(track.x + 20, track.y + (track.height * 2) / 6);
-    expect(await scroller(page).evaluate((el) => el.scrollTop / el.clientHeight)).toBeCloseTo(2, 1);
+    expect(await scrolled(page)).toBeCloseTo(2, 1);
     expect((await state(page)).mode).toBe('preview');
 
     await page.keyboard.press('g');
@@ -158,42 +158,6 @@ test.describe('editor', () => {
     const track = (await ruler.locator('.ruler__track').boundingBox())!;
     const ring = (await ruler.getByTestId('ruler-fade-out').boundingBox())!;
     expect(ring.y + ring.height / 2 - track.y).toBeCloseTo((track.height * 2) / 6, -1);
-  });
-
-  test('motion path: a selected moving element shows its start pose as a ghost with an arrow; clicking it edits the start pose', async ({ page }) => {
-    const p = createProject('Path');
-    const ball = createEllipse({ name: 'Ball', x: 620, y: 350, width: 200, height: 200 });
-    ball.move = { start: { dx: -400, dy: 0, scale: 1, rotate: 0, opacity: 0, color: null }, from: -0.5, to: 0 };
-    p.sections[0]!.elements.push(ball);
-    await load(page, p);
-    await expect(page.locator('[data-mg-ghost]')).toHaveCount(0);
-
-    await page.locator(`[data-mg-el="${ball.id}"]`).click();
-    // The engine draws the start pose behind the page, translucent even though it starts invisible.
-    const ghost = page.locator(`[data-mg-ghost="${ball.id}"]`);
-    await expect(ghost).toHaveCount(1);
-    expect(await ghost.evaluate((n) => getComputedStyle(n).opacity)).toBe('0.35');
-    const ghostBox = (await ghost.boundingBox())!;
-    const startAt = await stagePoint(page, 0, 320, 450);
-    expect(ghostBox.x + ghostBox.width / 2).toBeCloseTo(startAt.x, -1);
-    // The dashed path runs from the start's center to the end's, arrowhead at the end.
-    const line = page.getByTestId('motion-path').locator('line');
-    await expect(line).toHaveAttribute('marker-end', 'url(#mg-path-arrow)');
-    const endAt = await stagePoint(page, 0, 720, 450);
-    const canvas = (await page.getByTestId('canvas').boundingBox())!;
-    expect(Number(await line.getAttribute('x1')) + canvas.x).toBeCloseTo(startAt.x, -1);
-    expect(Number(await line.getAttribute('x2')) + canvas.x).toBeCloseTo(endAt.x, -1);
-
-    // Click the ghost: "Set start pose" for that element.
-    await page.getByTestId('motion-ghost').click();
-    expect((await page.evaluate(() => (window as any).__mg.useUi.getState().poseEdit))).toBe(true);
-    await expect(page.getByTestId('start-pose-fields')).toBeVisible();
-    await expect(page.getByTestId('pose-ghost')).toBeVisible();
-    await expect(page.locator('[data-mg-ghost]')).toHaveCount(0);
-    // Dragging now edits the start pose.
-    await drag(page, startAt, await stagePoint(page, 0, 320, 250));
-    expect((await state(page)).project.sections[0]!.elements[0]!.move!.start).toMatchObject({ dx: -400, dy: -200 });
-    expect((await state(page)).project.sections[0]!.elements[0]!).toMatchObject({ x: 620, y: 350 });
   });
 
   test('export: one HTML file that scrolls like Preview, works offline and respects reduced motion', async ({ page, context }, testInfo) => {

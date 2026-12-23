@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { Phase } from '@mg/schema';
 import type { Rect } from '../model/geometry';
 
 export type Tool = 'move' | 'rect' | 'ellipse' | 'text';
@@ -37,10 +38,10 @@ export interface UiState {
   /** Another page is being opened or deleted: editing is blocked for that moment. */
   switching: boolean;
   /**
-   * "Set start pose": selected elements that move while scrolling are shown, dragged, scaled,
-   * rotated and recolored in their start pose. Stays on while the selection changes.
+   * The selected element's Enter or Leave ghost is selected instead of the element itself (one
+   * element only; see `activeGhost`). Any change of the selection ends it.
    */
-  poseEdit: boolean;
+  ghost: Phase | null;
   /** Preview shows section boundaries and the scroll ruler (G). Off by default; kept for the session. */
   previewGuides: boolean;
   /** A short message in the top bar, e.g. the size of an export. */
@@ -69,7 +70,7 @@ export const useUi = create<UiState>()((set) => ({
   pagePanelOpen: false,
   pagesOpen: false,
   switching: false,
-  poseEdit: false,
+  ghost: null,
   previewGuides: false,
   notice: null,
   problem: null,
@@ -83,11 +84,13 @@ export const useUi = create<UiState>()((set) => ({
       selectedIds: [...new Set(ids)],
       sectionId: sectionId ?? s.sectionId,
       sectionSelected: false,
+      ghost: null,
     })),
   toggleSelect: (id) =>
     set((s) => ({
       sectionSelected: false,
+      ghost: null,
       selectedIds: s.selectedIds.includes(id) ? s.selectedIds.filter((x) => x !== id) : [...s.selectedIds, id],
     })),
-  set: (partial) => set(partial),
+  set: (partial) => set('selectedIds' in partial ? { ghost: null, ...partial } : partial),
 }));

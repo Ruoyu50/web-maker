@@ -34,7 +34,7 @@ describe('migrateProject', () => {
     const v1 = JSON.parse(JSON.stringify(p));
     v1.version = 1;
     delete v1.sections[0].pin;
-    for (const key of ['appear', 'move', 'speed', 'feel']) delete v1.sections[0].elements[0][key];
+    for (const key of ['appear', 'enter', 'leave', 'speed', 'feel']) delete v1.sections[0].elements[0][key];
     expect(migrateProject(v1)).toEqual(p);
   });
 
@@ -48,6 +48,25 @@ describe('migrateProject', () => {
     v2.version = 2;
     delete v2.sections[0].elements[0].appear.fadeOut;
     expect(migrateProject(v2)).toEqual(p);
+  });
+
+  it('upgrades a v3 (S3) project: Move becomes Enter with the same pose and timing', () => {
+    const start = { dx: -300, dy: 20, scale: 0.6, rotate: 45, opacity: 0.5, color: '#111111' };
+    const p = createProject();
+    const moving = createRect();
+    moving.enter = { pose: start, from: -0.3, to: 1.6, clearWindow: false };
+    p.sections[0]!.elements.push(moving, createRect());
+    const v3 = JSON.parse(JSON.stringify(p));
+    v3.version = 3;
+    for (const el of v3.sections[0].elements) {
+      delete el.enter;
+      delete el.leave;
+      el.move = null;
+    }
+    v3.sections[0].elements[0].move = { start, from: -0.3, to: 1.6 };
+    const upgraded = migrateProject(v3);
+    expect(upgraded).toEqual(p);
+    expect(upgraded.sections[0]!.elements[0]).not.toHaveProperty('move');
   });
 
   it('fails when a migration step is missing', () => {

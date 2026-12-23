@@ -4,13 +4,13 @@ import type { Project } from '@mg/schema';
 import { useProject } from '../../store/selectors';
 import { useDocument } from '../../store/documentStore';
 import { useUi } from '../../store/uiStore';
-import { selectSection } from '../../store/actions';
+import { clearSelection, selectSection } from '../../store/actions';
 import { addImageFiles } from '../../lib/addImageFiles';
 import { sectionOf, selectionBounds } from '../../model/sectionOps';
 import { Overlay } from './Overlay';
 import { PreviewGuides } from './PreviewGuides';
 import { TextEditor } from './TextEditor';
-import { clientToStage, elementIdAt, registerCanvas, restorePendingScroll, sectionAt } from './canvasGeom';
+import { clientToStage, elementIdAt, fitPage, registerCanvas, restorePendingScroll, sectionAt } from './canvasGeom';
 import { startDraw, startMarquee, startMove } from './gestures';
 import { notifyCanvasChanged } from './useCanvasTick';
 
@@ -26,7 +26,6 @@ export function Canvas() {
   const mode = useUi((s) => s.mode);
   const tool = useUi((s) => s.tool);
   const editingTextId = useUi((s) => s.editingTextId);
-  const poseEdit = useUi((s) => s.poseEdit);
   const selectedIds = useUi((s) => s.selectedIds);
   const previewGuides = useUi((s) => s.previewGuides);
   const playerRef = useRef<ScrollPlayer | null>(null);
@@ -37,7 +36,7 @@ export function Canvas() {
     viewRef.current = view;
     registerCanvas(view, scroller, surfaceRef.current);
     const fit = () => {
-      view.setViewport(scroller.clientWidth, scroller.clientHeight);
+      fitPage();
       restorePendingScroll();
       playerRef.current?.refresh();
       notifyCanvasChanged();
@@ -56,8 +55,7 @@ export function Canvas() {
 
   // Edit ↔ Preview changes the canvas size: re-fit now and put the scroll position back.
   useLayoutEffect(() => {
-    const scroller = scrollerRef.current!;
-    viewRef.current?.setViewport(scroller.clientWidth, scroller.clientHeight);
+    fitPage();
     restorePendingScroll();
     notifyCanvasChanged();
   }, [mode]);
@@ -68,13 +66,12 @@ export function Canvas() {
     const edit = mode === 'edit';
     view.update(project, {
       invisibleIds: editingTextId ? new Set([editingTextId]) : undefined,
-      posedIds: edit && poseEdit ? new Set(selectedIds) : undefined,
-      // Motion path: a selected moving element also shows its start pose as a ghost.
-      ghostIds: edit && !poseEdit ? new Set(selectedIds) : undefined,
+      // Motion path: a selected element also shows where it enters from and leaves to.
+      ghostIds: edit ? new Set(selectedIds) : undefined,
     });
     syncTextHeights(project, view);
     notifyCanvasChanged();
-  }, [project, editingTextId, mode, poseEdit, selectedIds]);
+  }, [project, editingTextId, mode, selectedIds]);
 
   // Preview plays the scroll behaviors; leaving it puts every element back in its normal pose.
   useLayoutEffect(() => {
@@ -100,7 +97,8 @@ export function Canvas() {
     if (!editing || e.button !== 0 || !doc) return;
     const ui = useUi.getState();
     const sectionId = sectionAt(e.clientX, e.clientY);
-    if (!sectionId) return;
+    // Above or below the page.
+    if (!sectionId) return ui.tool === 'move' ? clearSelection() : undefined;
     if (ui.tool !== 'move') return startDraw(e, ui.tool, sectionId);
 
     const id = elementIdAt(e.target);
@@ -112,6 +110,9 @@ export function Canvas() {
         if (!useUi.getState().selectedIds.includes(id)) return;
       } else if (!(sameSection && ui.selectedIds.includes(id))) {
         ui.select([id], owner.id);
+      } else {
+        // From one of its ghosts back to the element itself.
+        ui.set({ ghost: null });
       }
       return startMove(e, owner);
     }

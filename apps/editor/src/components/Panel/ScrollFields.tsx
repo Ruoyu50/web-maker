@@ -5,16 +5,18 @@ import {
   MAX_SPEED,
   MIN_SPEED,
   MOVE_FEELS,
-  neutralPose,
   OVERSHOOT_EASES,
+  PHASES,
   type AppearType,
   type Element,
   type FeelName,
+  type Phase,
   type Project,
+  type Section,
 } from '@mg/schema';
 import { baseColor } from '@mg/engine';
-import { MIN_RANGE } from '../../model/behavior';
-import { editFeel, editSelected, editStartPose, setFadingOut, setFeel, setMoving } from '../../store/actions';
+import { defaultPose } from '../../model/behavior';
+import { editFeel, editMoveTime, editPose, editSelected, pinForMoves, setFadingOut, setFeel, setMoving } from '../../store/actions';
 import { useUi } from '../../store/uiStore';
 import { CheckField } from '../fields/CheckField';
 import { ColorField } from '../fields/ColorField';
@@ -32,17 +34,14 @@ const FEEL_LABELS: Record<FeelName | 'custom', string> = {
   custom: 'Custom',
 };
 
-/** The three scroll behaviors of the selected elements, and their feel. */
-export function ScrollFields({ els }: { els: Element[] }) {
-  const poseEdit = useUi((s) => s.poseEdit);
+/** The scroll behaviors of the selected elements, and their feel. */
+export function ScrollFields({ els, section }: { els: Element[]; section: Section }) {
   const appear = shared(els, (e) => e.appear.type);
-  const moving = shared(els, (e) => !!e.move);
-  const single = els.length === 1 ? els[0] : undefined;
   const feelPreset = shared(els, (e) => e.feel.preset);
   const fading = shared(els, (e) => e.appear.fadeOut !== null);
-  const showFeel = els.some((e) => e.appear.type !== 'none' || e.move || e.appear.fadeOut !== null);
+  const showFeel = els.some((e) => e.appear.type !== 'none' || e.enter || e.leave || e.appear.fadeOut !== null);
   // A move follows the scroll position, so it can't overshoot: no Bouncy, no overshooting eases.
-  const anyMoving = els.some((e) => e.move);
+  const anyMoving = els.some((e) => e.enter || e.leave);
   const feels: readonly FeelName[] = anyMoving ? MOVE_FEELS : FEELS;
   const eases = anyMoving ? EASES.filter((e) => !OVERSHOOT_EASES.includes(e)) : EASES;
   const ease = shared(els, (e) => e.feel.ease);
@@ -84,39 +83,17 @@ export function ScrollFields({ els }: { els: Element[] }) {
         />
       )}
 
-      <CheckField label="Move while scrolling" value={moving} onChange={setMoving} testId="field-move" />
-      {moving === true && (
-        <>
-          <button
-            className={`pose-toggle ${poseEdit ? 'pose-toggle--on' : ''}`}
-            aria-pressed={poseEdit}
-            onClick={() => useUi.getState().set({ poseEdit: !poseEdit })}
-            data-testid="set-start-pose"
-            title="Drag, scale, rotate and recolor the element into where it starts. Its normal position is where it ends."
-          >
-            {poseEdit ? 'Done setting start pose' : 'Set start pose'}
-          </button>
-          {single?.move && (
-            <div className="field-row">
-              <NumberField
-                label="From"
-                value={single.move.from}
-                step={0.1}
-                suffix="scr"
-                onChange={(f, live) => editSelected((e) => void (e.move && (e.move.from = Math.min(round1(f(e.move.from)), e.move.to - MIN_RANGE))), live)}
-                testId="field-move-from"
-              />
-              <NumberField
-                label="To"
-                value={single.move.to}
-                step={0.1}
-                suffix="scr"
-                onChange={(f, live) => editSelected((e) => void (e.move && (e.move.to = Math.max(round1(f(e.move.to)), e.move.from + MIN_RANGE))), live)}
-                testId="field-move-to"
-              />
-            </div>
-          )}
-        </>
+      {PHASES.map((phase) => (
+        <MoveRow key={phase} phase={phase} els={els} />
+      ))}
+      {anyMoving && section.pin === 0 && (
+        <div className="panel-note" data-testid="pin-note">
+          <p>
+            Not pinned, so it can’t stay in place.
+            {section.height !== 1 && ' A pinned section is one screen tall.'}
+          </p>
+          <button onClick={pinForMoves} data-testid="pin-section">Pin this section</button>
+        </div>
       )}
 
       <SliderField
@@ -170,55 +147,54 @@ export function ScrollFields({ els }: { els: Element[] }) {
   );
 }
 
-/** Replaces the style fields while "Set start pose" is on. */
-export function StartPoseFields({ project, els }: { project: Project; els: Element[] }) {
-  const movers = els.filter((e) => e.move);
-  const colored = movers.filter((e) => baseColor(e) !== null);
-  const color = shared(colored, (e) => e.move!.start.color ?? baseColor(e)!);
+const MOVES: Record<Phase, { label: string; title: string }> = {
+  enter: { label: 'Enter', title: 'Comes in from somewhere else while the page scrolls' },
+  leave: { label: 'Leave', title: 'Goes somewhere else while the page scrolls' },
+};
+
+/** Enter or Leave: on or off, and when it plays (screens into the section). */
+function MoveRow({ phase, els }: { phase: Phase; els: Element[] }) {
+  const on = shared(els, (e) => !!e[phase]);
+  const { label, title } = MOVES[phase];
   return (
-    <div className="panel-group panel-group--pose" data-testid="start-pose-fields">
-      <p className="field-hint">
-        Start pose: drag, use the corners to scale and the outside of a corner to rotate. The dashed outline is where it ends.
-      </p>
-      {colored.length > 0 && (
+    <div className="move-row">
+      <CheckField label={label} title={title} value={on} onChange={(v) => setMoving(phase, v)} testId={`field-${phase}`} />
+      {on === true &&
+        (['from', 'to'] as const).map((edge) => (
+          <NumberField
+            key={edge}
+            label={edge === 'from' ? 'From' : 'To'}
+            value={shared(els, (e) => e[phase]![edge])}
+            step={0.1}
+            onChange={(f, live) => editMoveTime(phase, edge, f, live)}
+            testId={`field-${phase}-${edge}`}
+          />
+        ))}
+    </div>
+  );
+}
+
+/** Replaces the style fields while a ghost is selected: how the element looks there. */
+export function PoseFields({ project, el, phase }: { project: Project; el: Element; phase: Phase }) {
+  const pose = el[phase]!.pose;
+  const color = baseColor(el);
+  return (
+    <div className="panel-group panel-group--pose" data-testid="pose-fields">
+      {color !== null && (
         <ColorField
           label="Color"
           palette={project.palette}
-          value={color}
-          onChange={(v, live) => editStartPose((pose, el) => void (pose.color = v === baseColor(el) ? null : v), live)}
-          testId="field-start-color"
+          value={pose.color ?? color}
+          onChange={(v, live) => editPose(phase, (p) => void (p.color = v === color ? null : v), live)}
+          testId="field-pose-color"
         />
       )}
-      <NumberField
-        label="Opacity"
-        value={shared(movers, (e) => e.move!.start.opacity)}
-        scale={100}
-        min={0}
-        max={1}
-        suffix="%"
-        onChange={(f, live) => editStartPose((pose) => void (pose.opacity = f(pose.opacity)), live)}
-        testId="field-start-opacity"
-      />
-      <NumberField
-        label="Scale"
-        value={shared(movers, (e) => e.move!.start.scale)}
-        scale={100}
-        min={0.05}
-        max={20}
-        suffix="%"
-        onChange={(f, live) => editStartPose((pose) => void (pose.scale = round2(f(pose.scale))), live)}
-        testId="field-start-scale"
-      />
-      <NumberField
-        label="Rotate"
-        value={shared(movers, (e) => e.move!.start.rotate)}
-        suffix="°"
-        onChange={(f, live) => editStartPose((pose) => void (pose.rotate = round1(f(pose.rotate))), live)}
-        testId="field-start-rotate"
-      />
+      <NumberField label="Opacity" value={pose.opacity} scale={100} min={0} max={1} suffix="%" onChange={(f, live) => editPose(phase, (p) => void (p.opacity = f(p.opacity)), live)} testId="field-pose-opacity" />
+      <NumberField label="Scale" value={pose.scale} scale={100} min={0.05} max={20} suffix="%" onChange={(f, live) => editPose(phase, (p) => void (p.scale = round2(f(p.scale))), live)} testId="field-pose-scale" />
+      <NumberField label="Rotate" value={pose.rotate} suffix="°" onChange={(f, live) => editPose(phase, (p) => void (p.rotate = round1(f(p.rotate))), live)} testId="field-pose-rotate" />
       <div className="floating-panel__actions">
-        <button onClick={() => editStartPose((pose, el) => Object.assign(pose, neutralPose(el.opacity)))}>Reset start</button>
-        <button className="pose-done" onClick={() => useUi.getState().set({ poseEdit: false })}>Done</button>
+        <button onClick={() => editPose(phase, (p, e) => Object.assign(p, defaultPose(e, phase)))}>Reset</button>
+        <button className="pose-done" onClick={() => useUi.getState().set({ ghost: null })}>Done</button>
       </div>
     </div>
   );

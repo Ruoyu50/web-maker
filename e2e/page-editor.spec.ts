@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createEllipse, createProject, createRect, createSection, createText, type Project } from '@mg/schema';
-import { drag, load, openEditor, scrollTo, scroller, sectionOffset, stagePoint, state } from './helpers';
+import { drag, load, openEditor, scrollScreens, scrollTo, scroller, sectionOffset, stagePoint, state } from './helpers';
 
 /** Four sections, 5 screens in all, a marker element in each. */
 function longPage(): Project {
@@ -74,8 +74,8 @@ test('edits sections: height, background, order, delete', async ({ page }) => {
   let s = await state(page);
   expect(s.project.sections[0]).toMatchObject({ height: 2, background: '#FF5A1F' });
   // The page grew by one screen.
-  const total = await scroller(page).evaluate((el) => el.scrollHeight / el.clientHeight);
-  expect(total).toBeCloseTo(6, 1);
+  const total = await scroller(page).evaluate((el) => (el.scrollHeight - el.clientHeight) / parseFloat(getComputedStyle(el.querySelector('.mg-page')!).getPropertyValue('--mg-vh')));
+  expect(total).toBeCloseTo(5, 1);
 
   await panel.getByRole('button', { name: 'Move section down' }).click();
   s = await state(page);
@@ -104,8 +104,7 @@ test('Tab toggles Edit and Preview and keeps the scroll position both ways', asy
   await load(page, longPage());
   await expect(page.getByTestId('toggle-preview')).toBeVisible();
   // Mid-way through the 2-screen Middle section.
-  const h = await scroller(page).evaluate((el) => el.clientHeight);
-  await scrollTo(page, Math.round(h * 1.7));
+  await scrollScreens(page, 1.7);
   const before = await sectionOffset(page, 1);
 
   await page.keyboard.press('Tab');

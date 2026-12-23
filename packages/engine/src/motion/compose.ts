@@ -1,13 +1,15 @@
-import type { Element } from '@mg/schema';
+import { PHASES, type Element, type Phase } from '@mg/schema';
 
 /**
  * Everything an element's behaviors contribute at one moment. The player (and the editor's
- * "start pose" view) only ever change these three numbers; `composeVisual` turns them into
+ * ghosts) only ever change these numbers; `composeVisual` turns them into
  * one transform, one opacity and one color, so the behaviors never fight over `transform`.
  */
 export interface MotionState {
-  /** Move while scrolling: 0 = start pose, 1 = normal pose. Already eased. */
-  move: number;
+  /** Enter: 0 = the pose it comes from, 1 = normal pose. Already eased. */
+  enter: number;
+  /** Leave: 0 = normal pose, 1 = the pose it goes to. Already eased. */
+  leave: number;
   /** Appear: 0 = hidden, 1 = shown. Already eased. */
   appear: number;
   /** Parallax offset in design px (vertical). */
@@ -16,9 +18,12 @@ export interface MotionState {
   out: number;
 }
 
-export const REST: MotionState = { move: 1, appear: 1, parallax: 0, out: 0 };
-/** The start of a move, everything else at rest: what "Set start pose" and the ghost show. */
-export const START_POSE: MotionState = { move: 0, appear: 1, parallax: 0, out: 0 };
+export const REST: MotionState = { enter: 1, leave: 0, appear: 1, parallax: 0, out: 0 };
+/** The far end of each move, everything else at rest: what the editor's ghosts show. */
+export const FAR_POSE: Record<Phase, MotionState> = { enter: { ...REST, enter: 0 }, leave: { ...REST, leave: 1 } };
+
+/** Extra offset (design px) of each pose, on top of its own. See `windowShift`. */
+export type PoseShifts = Partial<Record<Phase, { x: number; y: number }>>;
 
 export interface Visual {
   /** CSS transform in stage (design) px, '' when none. */
@@ -43,7 +48,7 @@ export function baseColor(el: Element): string | null {
  * The element's look for a motion state. With `reduced` (prefers-reduced-motion) nothing
  * moves, scales or rotates: appears become fades and moves keep only opacity and color.
  */
-export function composeVisual(el: Element, state: MotionState, reduced = false): Visual {
+export function composeVisual(el: Element, state: MotionState, reduced = false, shifts: PoseShifts = {}): Visual {
   let tx = 0;
   let ty = 0;
   let scale = 1;
@@ -51,16 +56,18 @@ export function composeVisual(el: Element, state: MotionState, reduced = false):
   let opacity = el.opacity;
   let color = baseColor(el);
 
-  if (el.move) {
-    const m = state.move;
-    const s = el.move.start;
-    opacity = lerp(s.opacity, el.opacity, m);
-    if (color !== null && s.color) color = mixColor(s.color, color, m);
+  for (const phase of PHASES) {
+    const pose = el[phase]?.pose;
+    // How far the element is from its normal pose (0) towards this one (1).
+    const away = phase === 'enter' ? 1 - state.enter : state.leave;
+    if (!pose || away === 0) continue;
+    opacity = lerp(opacity, pose.opacity, away);
+    if (color !== null && pose.color) color = mixColor(color, pose.color, away);
     if (!reduced) {
-      tx += s.dx * (1 - m);
-      ty += s.dy * (1 - m);
-      scale *= lerp(s.scale, 1, m);
-      rotation += s.rotate * (1 - m);
+      tx += (pose.dx + (shifts[phase]?.x ?? 0)) * away;
+      ty += (pose.dy + (shifts[phase]?.y ?? 0)) * away;
+      scale *= lerp(1, pose.scale, away);
+      rotation += pose.rotate * away;
     }
   }
 
@@ -112,10 +119,10 @@ export function applyMotion(node: HTMLElement, el: Element, visual: Visual): voi
   }
 }
 
-/** Linear mix of two #rgb / #rrggbb colors; anything else switches halfway. */
+/** Linear mix of two #rgb / #rrggbb / rgb() colors; anything else switches halfway. */
 export function mixColor(from: string, to: string, t: number): string {
-  const a = parseHex(from);
-  const b = parseHex(to);
+  const a = parseColor(from);
+  const b = parseColor(to);
   if (!a || !b) return t < 0.5 ? from : to;
   if (t <= 0) return from;
   if (t >= 1) return to;
@@ -123,7 +130,9 @@ export function mixColor(from: string, to: string, t: number): string {
   return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
 }
 
-function parseHex(color: string): [number, number, number] | null {
+function parseColor(color: string): [number, number, number] | null {
+  const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
   let hex = color.trim();
   if (/^#[0-9a-f]{3}$/i.test(hex)) hex = `#${[...hex.slice(1)].map((c) => c + c).join('')}`;
   if (!/^#[0-9a-f]{6}$/i.test(hex)) return null;

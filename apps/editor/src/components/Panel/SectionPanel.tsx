@@ -1,10 +1,8 @@
 import { MAX_PIN, MAX_SECTION_HEIGHT, MIN_SECTION_HEIGHT, type Project, type Section } from '@mg/schema';
-import { addSection, deleteSection, moveSection, setPin, updateSection } from '../../store/actions';
+import { addSection, DEFAULT_PIN, deleteSection, moveSection, setPin, updateSection } from '../../store/actions';
 import { CheckField } from '../fields/CheckField';
 import { ColorField } from '../fields/ColorField';
 import { NumberField } from '../fields/NumberField';
-
-const DEFAULT_PIN = 2;
 
 /** Settings of the selected section. */
 export function SectionPanel({ project, section }: { project: Project; section: Section }) {

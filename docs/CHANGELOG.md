@@ -1,5 +1,43 @@
 # Changelog
 
+## Enter, stay, leave
+
+### Editor
+- **Move while scrolling** is now two optional moves: **Enter** (where the element comes from) and
+  **Leave** (where it goes). In between it stays where you put it. Scrolling up plays them backwards.
+- **On the canvas:** a selected element shows a named, translucent ghost for each, with a dashed
+  arrow. Drag the ghosts and the element directly; none of them moves the others. A selected ghost
+  can be scaled, rotated, recolored and made more transparent. **Set start pose** is gone.
+- **Space around the page:** in Edit the page is drawn smaller, with room on every side, so ghosts
+  and elements can be dragged out of it and picked up again. Preview and the export fill the window
+  as before, and the scroll position is still kept.
+- **New moves** start just outside the page, Enter on the left and Leave on the right.
+- **Ruler:** each moving element shows when it enters, stays and leaves. Drag the edges, a whole
+  move, or the thin line in between (moves both). Leave can't start before Enter has ended.
+- **Not pinned?** An element can't stay in place in a section that scrolls on. The panel says so
+  and pins the section in one click.
+- Turning on Leave shortens an Enter that fills the whole pinned stretch. Making a pinned stretch
+  longer keeps a Leave at its end.
+
+### Schema — version 4
+- `move` is replaced by `enter` and `leave`, each `{ pose, from, to, clearWindow }`.
+- **Migration 3 → 4:** a page's Move becomes Enter and plays exactly as before. Pages saved by this
+  version can't be opened by earlier ones.
+
+### Engine
+- A pose outside the page is kept outside the window too, however wide it is (`windowShift`).
+- Leave uses the feel's ease in reverse.
+- `samples/three-orange-balls.html` is regenerated; it plays the same.
+
+### Tests
+- **Playwright (`e2e/enter-leave.spec.ts`, Chromium and WebKit):** independent drags and undo;
+  ghosts outside the page, after a reload and in Preview; Enter only, Leave only and both, in
+  Preview and in the exported file, forwards and backwards; the ruler; a version 3 page.
+
+### Known gaps
+- With "reduce motion" on, nothing moves, so an element that leaves stays in place unless its Leave
+  is also transparent.
+
 ## Element panel — stays inside the canvas
 
 - **Fixed:** opening **Advanced** could push the bottom of the element panel out of a short window.

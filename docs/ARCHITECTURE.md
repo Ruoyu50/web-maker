@@ -12,8 +12,8 @@ describes the code.
 
 - **The canvas is the page.** There is no separate stage or preview window. Edit and Preview
   render the same DOM through the same engine; Edit only adds an overlay.
-- **Few concepts.** Sections, elements and three behaviors: pin (sections), appear and move
-  while scrolling (elements), plus a parallax speed. Presets first; numbers behind an
+- **Few concepts.** Sections, elements and three behaviors: pin (sections), appear and
+  enter / leave while scrolling (elements), plus a parallax speed. Presets first; numbers behind an
   "Advanced" disclosure.
 - **One engine.** The editor canvas and the exported page both render through
   `packages/engine`, so they always match.
@@ -31,7 +31,7 @@ e2e/                Playwright tests (Chromium + WebKit).
 Dependency direction: `editor → engine → schema`. The engine and schema never import React or
 the editor. Workspace packages are consumed as TypeScript source.
 
-## Data model (`packages/schema/src`, version 3)
+## Data model (`packages/schema/src`, version 4)
 
 ```
 Project
@@ -43,11 +43,13 @@ Project
    ├─ name, height (screens), pin (screens, 0 = not pinned), background
    └─ elements Element[]                      back to front
       ├─ type: rect | ellipse | text | image
-      ├─ name, x, y, width, height, rotation, opacity      ← the normal (= end) pose
+      ├─ name, x, y, width, height, rotation, opacity      ← where it stays (the normal pose)
       ├─ style: rect {fill, radius} · ellipse {fill} · text {text, role, color, align}
       │         image {assetId, fit, radius} (+ alt)
       ├─ appear  { type: none|fade|rise|pop|scale, stagger, fadeOut: screens | null }
-      ├─ move    { start: {dx, dy, scale, rotate, opacity, color|null}, from, to } | null
+      ├─ enter   Move | null                      from its pose to the normal one
+      ├─ leave   Move | null                      from the normal pose to its pose
+      │          Move = { pose: {dx, dy, scale, rotate, opacity, color|null}, from, to, clearWindow }
       ├─ speed   parallax, 1 = with the page
       └─ feel    { preset: smooth|snappy|bouncy|heavy|custom, duration, ease }
 ```
@@ -58,6 +60,15 @@ Project
 - **Pinned sections.** With `pin > 0` the stage is one screen (`stageScreens`), and the
   section takes 1 + pin screens of the page (`sectionScreens`). `pageMap(sections)` gives each
   section's start in screens and the total page length.
+- **Enter, stay, leave.** Both moves are optional. Poses are relative to the element, so scaling,
+  copying or restyling it carries them along; operations that only *move* an element compensate
+  (`model/behavior.keepPoses`), so its poses stay put on the page. The editor keeps
+  `leave.from ≥ enter.to`; the schema doesn't reject other data, and the player copes with it.
+- **`clearWindow`.** The page is centered in the window, which is usually wider or taller; the
+  section's background fills the rest. A pose just outside the page would be visible there, so the
+  player pushes poses that lie entirely outside the page out of the window too
+  (`player/positions.windowShift`). It is false for moves migrated from version 3, which keep
+  playing exactly as they did, until their pose is moved.
 - **Scroll is the timeline.** A move's `from` / `to` are scroll positions in screens relative
   to its section: 0 is when the section's top reaches the top of the window. In a pinned
   section, 0 … pin is the stretch during which it stays put.
@@ -92,11 +103,12 @@ the top of the window. No JavaScript is involved, so Edit and Preview lay out th
 
 **Behaviors.** `createScrollPlayer(view, project, { scroller, reducedMotion })`
 (`player/scrollPlayer.ts`) runs in Preview and, from S3, in the exported page.
-- **One transform per element.** Each animated element has three numbers: move progress,
-  appear progress and parallax offset. `composeVisual` (`motion/compose.ts`) turns them into a
+- **One transform per element.** Each animated element has a few numbers: enter, leave and
+  appear progress, and parallax offset. `composeVisual` (`motion/compose.ts`) turns them into a
   single `transform`, opacity and color, so behaviors never overwrite each other.
-- **Move:** a 0→1 GSAP tween scrubbed by ScrollTrigger over the move's range, with the feel's
-  ease; the scrub trails the scroll by half the feel's duration.
+- **Enter / Leave:** one 0→1 GSAP tween each, scrubbed by ScrollTrigger over the move's range;
+  the scrub trails the scroll by half the feel's duration. Enter uses the feel's ease, Leave its
+  reverse (`leaveEase`): what arrives slowing down leaves speeding up.
 - **Parallax:** a ScrollTrigger `onUpdate` that offsets the element by (speed − 1) × its distance
   from the middle of the window.
 - **Fade out after:** a ScrollTrigger at `fadeOut` tweens a fourth number, `out`, 0 → 1 on
@@ -118,9 +130,16 @@ differ in size, keep the scroll position.
 
 The page CSS (`PAGE_CSS`) is injected once per document; the export ships it inline.
 
-**Ghosts.** `RenderOptions.ghostIds` adds a translucent copy of an element in its start pose
-behind the stage's elements (`[data-mg-ghost]`, no element id, no pointer events). Only the
-editor asks for it.
+**Pasteboard.** `setViewport(w, h, pasteboard)` draws the page smaller, exactly 1440 × 900 design
+px per screen, with at least that much empty space around it. The root gets the space as padding,
+and pinned frames stick below it (`--mg-top`), so a scroll position in screens still means the
+same. Frames then let elements show beside the page, but not over neighbouring sections. Only the
+editor's Edit mode uses it.
+
+**Ghosts.** `RenderOptions.ghostIds` adds translucent copies of an element at its Enter and Leave
+poses (`[data-mg-ghost]`, `data-mg-phase`, no element id, no pointer events). They live in a layer
+over the section with a frame like the section's own, so they pin along but aren't clipped. Only
+the editor asks for them.
 
 ## Export (`packages/engine/src/export`, `apps/editor/build`)
 
@@ -152,7 +171,7 @@ three-orange-balls.html
 ```
 model/        Pure operations on sections: geometry, transform (move/resize/rotate/scale),
               sectionOps (z-order, delete, transfer between sections), snap, clipboard,
-              behavior (default move ranges, posed box, range snapping).
+              behavior (default poses and ranges, posed box, timing rules).
 store/        documentStore (project + undo/redo + gestures + amend), uiStore (mode, selection,
               tool, guides…), actions (commands used by UI and shortcuts), pages (open, create, delete pages),
               selectors, sync.
@@ -163,8 +182,8 @@ components/
               snapping), Overlay (selection, handles, guides, section chips, motion paths),
               PreviewGuides (G in Preview), TextEditor.
   Panel/      FloatingPanel (placed beside the selection), ElementPanel, ScrollFields (appear,
-              move, speed, feel; start pose fields), SectionPanel (incl. pin), PagePanel.
-  Ruler/      ScrollRuler: page map, pinned bands, move bars with handles, appear dots and
+              enter, leave, speed, feel; the fields of a selected ghost), SectionPanel (incl. pin), PagePanel.
+  Ruler/      ScrollRuler: page map, pinned bands, enter / stay / leave with handles, appear dots and
               fade-out rings, drag a name to reorder sections, click to jump; read-only in
               Preview.
   fields/     NumberField (type or scrub), ColorField (palette swatches + custom), Segmented,
@@ -190,23 +209,21 @@ on-screen position. Snapping (`model/snap.ts`) offers section edges and center, 
 inside tall sections, and other elements' edges and centers, within 6 screen px. Moving near
 the scroller's top or bottom edge auto-scrolls and re-runs the drag each frame.
 
-**Set start pose** (`uiStore.poseEdit`) draws selected moving elements in their start pose: the
-engine applies it via `RenderOptions.posedIds`, and the overlay draws the posed frame plus a
-dashed outline of the end pose. Move, resize (uniform scale) and rotate gestures then write
-`move.start` instead of the geometry.
-
-**Motion path.** Otherwise a selected moving element is drawn in its end pose, and the engine
-adds its start pose as a ghost (`ghostIds`). The overlay puts a clickable dashed outline on
-the ghost and draws an SVG line from the start's center to the end's, with an arrowhead.
-Clicking the ghost turns on `poseEdit`; where it overlaps the element, it starts a normal
-move instead.
+**Enter and Leave on the canvas.** A selected element's ghosts are drawn by the engine; the overlay
+adds an outline to press, a name, and an SVG arrow to or from the element. `uiStore.ghost` says
+which ghost of the (single) selected element is selected instead of the element; any change of the
+selection clears it, and `activeGhost` ignores it if that move is gone. The ghost gestures
+(`startGhostMove`, `startGhostScale`, `startGhostRotate`) write only that pose. Where a ghost
+overlaps the element, the element wins unless the ghost is already selected; the name always
+reaches the ghost. `reachable` stops a drag while part of the ghost is still in the pasteboard.
+Dropping an element on another section takes its poses along.
 
 ### Scroll ruler
 
 `ScrollRuler` maps the whole page (`pageMap`) onto its own height. It re-renders on every
 scroll tick. The window box's top edge marks the current scroll position, which is the same
-thing a move's `from` / `to` measure. Bars write ranges through `setMoveRange`, which snaps
-them (`model/behavior.setRange`) inside one gesture. Dragging a section's name computes an
+thing a move's `from` / `to` measure. Bars write ranges through `dragMoveTime`, which snaps
+them and applies the timing rules (`model/behavior.setRange`) inside one gesture. Dragging a section's name computes an
 insertion point from the section midpoints and commits `reorderSection` on drop. Appear dots
 use the engine's `appearPoint` with the canvas's current layout.
 

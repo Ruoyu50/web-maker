@@ -88,7 +88,6 @@ function show(project: Project, stored: boolean): void {
     sectionSelected: false,
     hoveredId: null,
     editingTextId: null,
-    poseEdit: false,
     tool: 'move',
     dragging: false,
     marquee: null,

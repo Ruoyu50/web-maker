@@ -37,6 +37,18 @@ export const migrations: Readonly<Record<number, Migration>> = {
       })),
     })),
   }),
+  /** Enter / Leave: the one "Move while scrolling" becomes Enter and plays exactly as before. */
+  3: (raw) => ({
+    ...raw,
+    version: 4,
+    sections: ((raw.sections as Raw[] | undefined) ?? []).map((s) => ({
+      ...s,
+      elements: ((s.elements as Raw[] | undefined) ?? []).map(({ move, ...e }) => {
+        const m = move as Raw | null | undefined;
+        return { ...e, enter: m ? { pose: m.start, from: m.from, to: m.to, clearWindow: false } : null, leave: null };
+      }),
+    })),
+  }),
 };
 
 export class ProjectFormatError extends Error {

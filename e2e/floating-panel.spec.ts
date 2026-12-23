@@ -48,12 +48,10 @@ async function openEverything(page: Page) {
   await p.getByTestId('field-fade-out').click();
   await expect(p.getByTestId('field-fade-out-at')).toBeVisible();
   await expectInside(page);
-  // Turning Move on goes to the start pose fields; Done comes back to the taller panel.
-  await p.getByTestId('field-move').click();
-  await expect(p.getByTestId('start-pose-fields')).toBeVisible();
-  await expectInside(page);
-  await p.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(p.getByTestId('field-move-from')).toBeVisible();
+  await p.getByTestId('field-enter').click();
+  await p.getByTestId('field-leave').click();
+  await expect(p.getByTestId('field-leave-from')).toBeVisible();
+  await expect(p.getByTestId('pin-note')).toBeVisible();
   await expectInside(page);
   await p.locator('summary', { hasText: 'Advanced' }).click();
   await expect(p.getByTestId('field-ease')).toBeVisible();

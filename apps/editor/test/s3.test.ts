@@ -3,7 +3,7 @@ import { createEllipse, createProject, createSection, defaultFeel, migrateProjec
 import { defaultFadeOut } from '../src/model/behavior';
 import { exportFileName } from '../src/lib/exportName';
 import { createSampleProject } from '../src/sample/threeOrangeBalls';
-import { reorderSection, setFadingOut, setMoving, undo } from '../src/store/actions';
+import { deleteSelection, nudge, pinForMoves, reorderSection, setFadingOut, setMoving, undo } from '../src/store/actions';
 import { useDocument } from '../src/store/documentStore';
 import { useUi } from '../src/store/uiStore';
 
@@ -32,10 +32,10 @@ describe('the sample project', () => {
     expect(p.palette).toEqual(['#F4F1EA', '#111111', '#FF5A1F', '#D9D4C7']);
     const gather = p.sections[1]!;
     expect(gather.pin).toBe(2);
-    expect(gather.elements.filter((e) => e.move && e.type === 'ellipse')).toHaveLength(3);
+    expect(gather.elements.filter((e) => e.enter && e.type === 'ellipse')).toHaveLength(3);
     // The caption swap: one fades out halfway, the other fades in from there.
     expect(gather.elements.find((e) => e.appear.fadeOut === 1)).toBeDefined();
-    expect(gather.elements.find((e) => e.move?.from === 1 && e.move.start.opacity === 0)).toBeDefined();
+    expect(gather.elements.find((e) => e.enter?.from === 1 && e.enter.pose.opacity === 0)).toBeDefined();
     expect(p.sections[2]!.elements.filter((e) => e.appear.type === 'pop' && e.appear.stagger)).toHaveLength(6);
     expect(p.sections[3]!.elements.filter((e) => e.speed !== 1)).toHaveLength(2);
   });
@@ -52,7 +52,7 @@ describe('editor actions', () => {
     p.sections = [createSection('A'), createSection('B'), createSection('C')];
     p.sections[0]!.elements.push(createEllipse({ name: 'Ball' }));
     useDocument.getState().load(p);
-    useUi.getState().set({ sectionId: p.sections[0]!.id, selectedIds: [p.sections[0]!.elements[0]!.id], poseEdit: false });
+    useUi.getState().set({ sectionId: p.sections[0]!.id, selectedIds: [p.sections[0]!.elements[0]!.id], ghost: null });
   });
 
   const names = () => useDocument.getState().project!.sections.map((s) => s.name);
@@ -68,9 +68,37 @@ describe('editor actions', () => {
 
   it('turning Move on drops an overshooting feel (Bouncy is for Appear only)', () => {
     useDocument.getState().commit((p) => void (p.sections[0]!.elements[0]!.feel = defaultFeel('bouncy')));
-    setMoving(true);
+    setMoving('enter', true);
     expect(ball().feel.preset).toBe('smooth');
-    expect(ball().move).not.toBeNull();
+    expect(ball().enter).not.toBeNull();
+    expect(ball().leave).toBeNull();
+  });
+
+  it('moving an element keeps its Enter where it is; with the ghost selected only the Enter moves', () => {
+    setMoving('enter', true);
+    const before = ball();
+    nudge(10, 0);
+    expect(ball().x).toBe(before.x + 10);
+    expect(ball().enter!.pose.dx).toBe(before.enter!.pose.dx - 10);
+    useUi.getState().set({ ghost: 'enter' });
+    nudge(0, 5);
+    expect(ball()).toMatchObject({ x: before.x + 10, y: before.y });
+    expect(ball().enter!.pose.dy).toBe(5);
+    // Delete with the ghost selected turns off Enter; the element stays.
+    deleteSelection();
+    expect(ball().enter).toBeNull();
+    expect(useUi.getState().ghost).toBeNull();
+  });
+
+  it('pinning for moves pins the section and spreads them over it, in one undo step', () => {
+    setMoving('enter', true);
+    setMoving('leave', true);
+    const before = useDocument.getState().project;
+    pinForMoves();
+    expect(useDocument.getState().project!.sections[0]!.pin).toBe(2);
+    expect([ball().enter, ball().leave]).toMatchObject([{ from: 0, to: 0.7 }, { from: 1.3, to: 2 }]);
+    undo();
+    expect(useDocument.getState().project).toEqual(before);
   });
 
   it('turns Fade out after on and off', () => {

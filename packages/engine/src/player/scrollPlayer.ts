@@ -1,10 +1,10 @@
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { pageMap, scrubEase, type Element, type Project, type Section } from '@mg/schema';
-import { applyMotion, composeVisual, type MotionState } from '../motion/compose';
+import { leaveEase, pageMap, PHASES, scrubEase, type Element, type Project, type Section } from '@mg/schema';
+import { applyMotion, composeVisual, type MotionState, type PoseShifts } from '../motion/compose';
 import type { PageView } from '../render/pageView';
 import { applyBox, applyVisual, type StyleContext } from '../render/styles';
-import { APPEAR_LINE, elementInFrame } from './positions';
+import { APPEAR_LINE, elementInFrame, windowShift } from './positions';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -33,6 +33,7 @@ interface Item {
   sectionIndex: number;
   node: HTMLElement;
   state: MotionState;
+  shifts: PoseShifts;
   render(): void;
 }
 
@@ -63,21 +64,34 @@ export function createScrollPlayer(view: PageView, project: Project, options: Sc
     for (const el of section.elements) {
       const hasAppear = el.appear.type !== 'none';
       const hasParallax = el.speed !== 1 && !reduced;
-      if (!hasAppear && !el.move && !hasParallax && el.appear.fadeOut === null) continue;
+      if (!hasAppear && !el.enter && !el.leave && !hasParallax && el.appear.fadeOut === null) continue;
       const node = view.elementNode(el.id);
       if (!node) continue;
-      const state: MotionState = { move: el.move ? 0 : 1, appear: hasAppear ? 0 : 1, parallax: 0, out: 0 };
+      const state: MotionState = { enter: el.enter ? 0 : 1, leave: 0, appear: hasAppear ? 0 : 1, parallax: 0, out: 0 };
       const item: Item = {
         el,
         section,
         sectionIndex,
         node,
         state,
-        render: () => applyMotion(node, el, composeVisual(el, state, reduced)),
+        shifts: {},
+        render: () => applyMotion(node, el, composeVisual(el, state, reduced, item.shifts)),
       };
       items.push(item);
     }
   });
+
+  /** Poses outside the page stay outside the window: depends on the window's shape. */
+  const measureShifts = () => {
+    const width = scroller ? scroller.clientWidth : document.documentElement.clientWidth;
+    for (const item of items) {
+      for (const phase of PHASES) {
+        const move = item.el[phase];
+        if (move) item.shifts[phase] = windowShift(item.section, item.el, move, view.layout, width);
+      }
+    }
+  };
+  measureShifts();
 
   const triggers: ScrollTrigger[] = [];
   const tweens: gsap.core.Animation[] = [];
@@ -87,16 +101,17 @@ export function createScrollPlayer(view: PageView, project: Project, options: Sc
     item.render();
     const { el } = item;
 
-    // Move while scrolling: a 0 → 1 tween whose progress follows the scroll position.
+    // Enter and Leave: a 0 → 1 tween each, whose progress follows the scroll position.
     // (Overshooting eases would leave it past its end pose, so they are swapped out.)
-    if (el.move) {
-      const move = el.move;
+    for (const phase of PHASES) {
+      const move = el[phase];
+      if (!move) continue;
       const proxy = { t: 0 };
       const tween = gsap.to(proxy, {
         t: 1,
-        ease: reduced ? 'none' : scrubEase(el.feel.ease),
+        ease: reduced ? 'none' : phase === 'enter' ? scrubEase(el.feel.ease) : leaveEase(el.feel.ease),
         onUpdate: () => {
-          item.state.move = proxy.t;
+          item.state[phase] = proxy.t;
           item.render();
         },
         scrollTrigger: {
@@ -247,7 +262,11 @@ export function createScrollPlayer(view: PageView, project: Project, options: Sc
 
   const ctx: StyleContext = { type: project.type, assets: project.assets };
   return {
-    refresh: () => ScrollTrigger.refresh(),
+    refresh() {
+      measureShifts();
+      for (const item of items) item.render();
+      ScrollTrigger.refresh();
+    },
     destroy() {
       for (const t of triggers) t.kill();
       for (const t of tweens) t.kill();

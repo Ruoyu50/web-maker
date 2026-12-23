@@ -107,9 +107,11 @@ kbd {
 .canvas { position: relative; overflow: hidden; background: #111; min-height: 0; }
 .canvas__scroller { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; outline: none; }
 .canvas--edit .canvas__scroller { user-select: none; -webkit-user-select: none; }
+/* The empty space around the page in Edit; shapes in the page's dark color still show on it. */
+.canvas--edit { background: #3a3a3a; }
 /* While dragging elements across sections, show them over the neighbouring sections. */
 .mg-section--lifted { z-index: 2; }
-.mg-section--lifted > .mg-frame { overflow: visible; }
+.canvas .mg-section--lifted > .mg-frame { overflow: visible; }
 
 .overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .overlay > div { position: absolute; }
@@ -130,14 +132,14 @@ kbd {
 .overlay__rotate { position: absolute; width: 18px; height: 18px; pointer-events: auto; cursor: alias; }
 .overlay__frame--pose { outline: 2px solid var(--pose); }
 .overlay__frame--pose .overlay__handle { border-color: var(--pose); }
-.overlay__pose-tag {
-  position: absolute; left: 0; bottom: calc(100% + 4px); white-space: nowrap; transform-origin: 0 100%;
-  background: var(--pose); color: #111; font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 2px;
+/* Motion path: each ghost (drawn by the engine) gets a dashed outline to press, and its name. */
+.overlay__ghost { outline: 1px dashed var(--pose); pointer-events: auto; cursor: pointer; }
+.overlay__ghost:hover { background: rgba(255, 176, 32, 0.08); }
+.overlay__ghost--active { outline: 0; cursor: move; }
+.overlay__ghost-tag {
+  background: var(--pose); color: #111; font-size: 10px; line-height: 16px; font-weight: 600; text-align: center;
+  border-radius: 2px; pointer-events: auto; cursor: pointer;
 }
-.overlay__ghost { outline: 1px dashed var(--pose); }
-/* Motion path: the start-pose ghost (drawn by the engine) gets a clickable dashed outline. */
-.overlay__ghost-hit { outline: 1px dashed var(--pose); pointer-events: auto; cursor: pointer; }
-.overlay__ghost-hit:hover { outline-style: solid; background: rgba(255, 176, 32, 0.08); }
 .overlay__paths { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .overlay__path { stroke: var(--pose); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
 .overlay__path-start { fill: var(--pose); }
@@ -226,16 +228,18 @@ kbd {
 .field__static { color: var(--text-dim); padding: 0 6px; }
 .field__slider { flex: 1; min-width: 0; accent-color: var(--accent); }
 .field__readout { width: 36px; text-align: right; color: var(--text-dim); font-variant-numeric: tabular-nums; }
-.field-row { display: flex; gap: 6px; }
-.field-row .field__label { width: auto; }
-.field-row .field { flex: 1; }
 .panel-group { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .panel-group__title { font-weight: 600; color: var(--text-dim); text-transform: uppercase; font-size: 10px; letter-spacing: 0.06em; }
 .panel-group--pose { border-top: 0; padding-top: 0; }
-.pose-toggle {
-  height: 26px; border-radius: var(--radius); border: 1px dashed var(--pose); background: transparent; color: var(--pose);
-}
-.pose-toggle--on { background: var(--pose); color: #111; border-style: solid; }
+.move-row { display: flex; align-items: center; gap: 6px; min-height: 26px; }
+.move-row .field--check { flex: none; width: 66px; }
+.move-row .field--number { flex: 1; gap: 4px; }
+.move-row .field__label { width: auto; }
+.move-row .field__input { width: 100%; padding: 0 4px; }
+.panel-note { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: var(--radius); background: var(--bg); }
+.panel-note p { margin: 0; font-size: 11px; line-height: 1.45; }
+.panel-note button { height: 26px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel-2); }
+.panel-note button:hover { background: #444; }
 .floating-panel__actions .pose-done { margin-left: auto; background: var(--pose); color: #111; border-color: var(--pose); }
 .advanced summary { cursor: pointer; color: var(--text-dim); margin-bottom: 6px; }
 .advanced[open] { display: flex; flex-direction: column; gap: 8px; }
@@ -254,6 +258,8 @@ kbd {
 }
 .ruler__pin span { position: absolute; left: 4px; bottom: 2px; background: var(--panel); padding: 0 3px; border-radius: 2px; }
 .ruler__bar { width: 7px; min-height: 4px; border-radius: 4px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); cursor: grab; }
+.ruler__stay { width: 3px; margin-left: 2px; opacity: 0.6; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); cursor: grab; }
+.ruler__stay--static { pointer-events: none; }
 .ruler__bar--selected { box-shadow: 0 0 0 2px var(--accent); z-index: 1; }
 .ruler__handle { position: absolute; left: -4px; width: 15px; height: 8px; cursor: ns-resize; opacity: 0; }
 .ruler__handle::after { content: ''; position: absolute; left: 2px; right: 2px; top: 3px; height: 2px; background: #fff; border-radius: 1px; }

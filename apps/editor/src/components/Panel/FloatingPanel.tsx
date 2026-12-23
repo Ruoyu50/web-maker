@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Project, Section } from '@mg/schema';
-import type { Rect } from '../../model/geometry';
+import { intersects, type Rect } from '../../model/geometry';
 import { useUi } from '../../store/uiStore';
 import { surfaceSize } from '../Canvas/canvasGeom';
 import { ElementPanel } from './ElementPanel';
@@ -13,9 +13,10 @@ const MARGIN = 8;
 
 /**
  * The small settings panel beside the selection: right of it when there's room,
- * else left, else against the canvas edge. Kept inside the visible canvas.
+ * else left, else against the canvas edge. Prefers a place where it covers none of `avoid` (the
+ * selection's ghosts), also further out beside one of those. Kept inside the visible canvas.
  */
-export function FloatingPanel({ project, section, anchor }: { project: Project; section: Section; anchor: Rect | null }) {
+export function FloatingPanel({ project, section, anchor, avoid }: { project: Project; section: Section; anchor: Rect | null; avoid: Rect[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
   const selectedIds = useUi((s) => s.selectedIds);
@@ -39,13 +40,13 @@ export function FloatingPanel({ project, section, anchor }: { project: Project; 
   if (!anchor) return null;
   const size = surfaceSize();
   const sectionMode = selectedIds.length === 0;
-  let left: number;
-  if (sectionMode) left = size.width - WIDTH - MARGIN;
-  else if (anchor.x + anchor.width + GAP + WIDTH <= size.width - MARGIN) left = anchor.x + anchor.width + GAP;
-  else if (anchor.x - GAP - WIDTH >= MARGIN) left = anchor.x - GAP - WIDTH;
-  else left = size.width - WIDTH - MARGIN;
   const anchorTop = sectionMode ? Math.max(anchor.y, 0) + 48 : anchor.y;
   const top = Math.max(MARGIN, Math.min(anchorTop, size.height - height - MARGIN));
+  const edge = size.width - WIDTH - MARGIN;
+  const sides = [anchor, ...avoid].flatMap((r) => [r.x + r.width + GAP, r.x - GAP - WIDTH]).filter((x) => x >= MARGIN && x <= edge);
+  const free = sides.find((x) => !avoid.some((r) => intersects(r, { x, y: top, width: WIDTH, height })));
+  const beside = sides.find((x) => x === anchor.x + anchor.width + GAP || x === anchor.x - GAP - WIDTH);
+  const left = sectionMode ? edge : (free ?? beside ?? edge);
 
   return (
     <div
