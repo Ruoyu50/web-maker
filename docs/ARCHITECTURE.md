@@ -221,6 +221,10 @@ from the keyboard during the drag, so pressing it midway works without moving th
 handles are only there for elements alone or for a single ghost. Where a ghost overlaps its
 element, the element wins unless the ghost is already selected; the name always reaches the ghost.
 An arrow gives way to everything else, page elements included (`elementIdUnder`).
+
+Elements whose ghosts aren't on show get a dot for each (`Overlay.Dots`, placed by
+`canvasGeom.dotPlace`, which keeps it within scrolling reach). `selectors.hintId` is the hovered
+element whose ghosts show faintly; they can't be pressed, so hovering never changes what a press does.
 `reachable` stops a drag while part of the ghost is still in the pasteboard.
 Dropping an element on another section takes its poses along.
 

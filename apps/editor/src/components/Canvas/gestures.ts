@@ -9,7 +9,7 @@ import { addElement, editPose, editSectionGesture, moveToSection, selectParts, t
 import { selectedParts, shownIds } from '../../store/selectors';
 import { useDocument } from '../../store/documentStore';
 import { useUi } from '../../store/uiStore';
-import { clientToStage, getScroller, getView, sectionAt, SNAP_PX, stageFrame } from './canvasGeom';
+import { clientToStage, dotOnStage, getScroller, getView, sectionAt, SNAP_PX, stageFrame } from './canvasGeom';
 
 const DRAG_THRESHOLD = 3;
 const ROTATE_SNAP = 15;
@@ -235,10 +235,11 @@ export function startGhostRotate(e: React.PointerEvent, section: Section, el: El
 }
 
 /**
- * Rubber-band selection: elements of the section it starts in and any ghosts on show, or, if it
- * touches neither, elements of the section the selection was in. Those ghosts stay on show
- * meanwhile. A band around nothing leaves the selection as it was; only `click` (released without
- * dragging) clears it. With Shift it adds to the selection (which is always within one section).
+ * Rubber-band selection. Whatever it touches counts, wholly inside or not: elements, ghosts on show
+ * (they stay on show meanwhile), and the dots of the other elements, which stand for their ghosts.
+ * A selection is always within one section: the one the band starts in if it touches anything of it,
+ * else the one the selection was in, else the first it touches. A band around nothing leaves the selection as it was; only `click` (released without
+ * dragging) clears it. With Shift it adds to the selection.
  */
 export function startMarquee(e: React.PointerEvent, sectionId: string, click: () => void) {
   const { selectedIds, ghosts, sectionId: homeId, sectionSelected } = ui();
@@ -246,7 +247,8 @@ export function startMarquee(e: React.PointerEvent, sectionId: string, click: ()
   const shown = shownIds(ui());
   const home = homeId ? liveSection(homeId) : undefined;
   const had = home ? selectedParts(home) : [];
-  const order = [...new Set(had.length && homeId ? (add ? [homeId] : [sectionId, homeId]) : [sectionId])];
+  const all = doc().project?.sections.map((s) => s.id) ?? [];
+  const order = add && had.length && homeId ? [homeId] : [...new Set([sectionId, ...(had.length && homeId ? [homeId] : []), ...all])];
   const origin = new Map([sectionId, ...order].map((id) => [id, clientToStage(id, e.clientX, e.clientY)]));
   let started = false;
 
@@ -254,7 +256,10 @@ export function startMarquee(e: React.PointerEvent, sectionId: string, click: ()
     const rect = rectFromPoints(origin.get(id)!, clientToStage(id, ev.clientX, ev.clientY));
     return (liveSection(id)?.elements ?? []).flatMap((el) => [
       ...(intersects(elementBounds(el), rect) ? [{ id: el.id, phase: 'home' as const }] : []),
-      ...PHASES.filter((phase) => shown.includes(el.id) && el[phase] && intersects(aabb(posedBox(el, phase)), rect)).map((phase) => ({ id: el.id, phase })),
+      ...PHASES.filter((phase) => {
+        const target = el[phase] && (shown.includes(el.id) ? aabb(posedBox(el, phase)) : dotOnStage(id, el, phase));
+        return target && intersects(target, rect);
+      }).map((phase) => ({ id: el.id, phase })),
     ]);
   };
   trackPointer({

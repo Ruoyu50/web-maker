@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { createPageView, createScrollPlayer, prefersReducedMotion, type PageView, type ScrollPlayer } from '@mg/engine';
+import { createPageView, createScrollPlayer, GHOST_ATTR, prefersReducedMotion, type PageView, type ScrollPlayer } from '@mg/engine';
 import type { Project } from '@mg/schema';
-import { shownIds, useProject } from '../../store/selectors';
+import { hintId, shownIds, useProject } from '../../store/selectors';
 import { useDocument } from '../../store/documentStore';
 import { useUi } from '../../store/uiStore';
 import { clearSelection, editText, selectSection } from '../../store/actions';
@@ -10,7 +10,7 @@ import { sectionOf } from '../../model/sectionOps';
 import { Overlay } from './Overlay';
 import { PreviewGuides } from './PreviewGuides';
 import { TextEditor } from './TextEditor';
-import { clientToStage, elementIdAt, fitPage, registerCanvas, restorePendingScroll, sectionAt } from './canvasGeom';
+import { clientToStage, elementIdAt, fitPage, nearestSection, registerCanvas, restorePendingScroll, sectionAt } from './canvasGeom';
 import { startDraw, startMarquee, startPress } from './gestures';
 import { notifyCanvasChanged } from './useCanvasTick';
 
@@ -28,6 +28,7 @@ export function Canvas() {
   const editingTextId = useUi((s) => s.editingTextId);
   /** Elements whose Enter and Leave ghosts are on show (joined, so it only changes when they do). */
   const ghostKey = useUi((s) => shownIds(s).join(' '));
+  const hint = useUi(hintId);
   const previewGuides = useUi((s) => s.previewGuides);
   const playerRef = useRef<ScrollPlayer | null>(null);
 
@@ -67,12 +68,13 @@ export function Canvas() {
     const edit = mode === 'edit';
     view.update(project, {
       invisibleIds: editingTextId ? new Set([editingTextId]) : undefined,
-      // Motion path: a selected element also shows where it enters from and leaves to.
-      ghostIds: edit ? new Set(ghostKey.split(' ')) : undefined,
+      // Motion path: a selected (or, faintly, hovered) element also shows where it enters from and leaves to.
+      ghostIds: edit ? new Set([...ghostKey.split(' '), hint ?? '']) : undefined,
     });
+    for (const ghost of view.root.querySelectorAll(`[${GHOST_ATTR}]`)) ghost.classList.toggle('ghost--hint', ghost.getAttribute(GHOST_ATTR) === hint);
     syncTextHeights(project, view);
     notifyCanvasChanged();
-  }, [project, editingTextId, mode, ghostKey]);
+  }, [project, editingTextId, mode, ghostKey, hint]);
 
   // Preview plays the scroll behaviors; leaving it puts every element back in its normal pose.
   useLayoutEffect(() => {
@@ -106,7 +108,7 @@ export function Canvas() {
 
     // Empty space (also above or below the page).
     ui.set({ editingTextId: null });
-    startMarquee(e, sectionId ?? ui.sectionId ?? doc.sections[0]!.id, () => {
+    startMarquee(e, sectionId ?? nearestSection(e.clientY), () => {
       if (e.shiftKey) return;
       if (sectionId) selectSection(sectionId);
       else clearSelection();

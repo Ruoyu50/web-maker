@@ -1,15 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createEllipse, createProject, createRect, createSection } from '@mg/schema';
-import { ball, ballPage, drag, dragStage, load, openBall, openEditor, places, scrolled, scrollScreens, stagePoint, state, undoSteps } from './helpers';
+import { ball, ballPage, drag, dragStage, load, openBall, openEditor, places, scrolled, scrollScreens, selection, stagePoint, state, undoSteps } from './helpers';
 
-/** What is selected, e.g. ['Ball', 'Ball enter']. */
-const selection = (page: Page) =>
-  page.evaluate(() => {
-    const mg = (window as any).__mg;
-    const { selectedIds, ghosts } = mg.useUi.getState();
-    const name = (id: string) => mg.useDocument.getState().project.sections.flatMap((s: any) => s.elements).find((e: any) => e.id === id)?.name;
-    return [...selectedIds.map(name), ...ghosts.map((g: any) => `${name(g.id)} ${g.phase}`)].sort() as string[];
-  });
 const click = async (page: Page, x: number, y: number) => {
   const p = await stagePoint(page, 1, x, y);
   await page.mouse.click(p.x, p.y);

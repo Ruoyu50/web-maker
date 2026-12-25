@@ -1,8 +1,8 @@
 import { flushSync } from 'react-dom';
-import { PAGE_WIDTH, pageMap } from '@mg/schema';
+import { PAGE_WIDTH, pageMap, type Element, type Phase } from '@mg/schema';
 import { ELEMENT_ID_ATTR, SECTION_ID_ATTR, type PageView } from '@mg/engine';
-import { PASTEBOARD } from '../../model/behavior';
-import type { Point, Rect } from '../../model/geometry';
+import { PASTEBOARD, posedBox } from '../../model/behavior';
+import { center, type Point, type Rect } from '../../model/geometry';
 import type { Placement } from '../../store/actions';
 import { useDocument } from '../../store/documentStore';
 import { ownerIds } from '../../store/selectors';
@@ -93,6 +93,41 @@ export function sectionAt(clientX: number, clientY: number): string | null {
   return null;
 }
 
+/** For a point above or below the page: its first or last section. */
+export function nearestSection(clientY: number): string {
+  const { sections } = useDocument.getState().project!;
+  const top = view?.root.children[0]?.getBoundingClientRect().top ?? 0;
+  return (clientY < top ? sections[0]! : sections[sections.length - 1]!).id;
+}
+
+/** How far a dot stays from the edge of the canvas. */
+const DOT_INSET = 10;
+
+/**
+ * Where the dot for an element's Enter or Leave is, in surface pixels: the middle of its ghost, or as
+ * near to it as can be scrolled into view.
+ */
+export function dotPlace(sectionId: string, el: Element, phase: Phase): Point | null {
+  const box = stageRectToSurface(sectionId, posedBox(el, phase));
+  if (!box || !scroller) return null;
+  const c = center(box);
+  const clamp = (v: number, from: number, to: number) => Math.min(Math.max(v, from + DOT_INSET), to - DOT_INSET);
+  return {
+    x: clamp(c.x, 0, scroller.clientWidth),
+    y: clamp(c.y, -scroller.scrollTop, scroller.scrollHeight - scroller.scrollTop),
+  };
+}
+
+/** The same dot as a small rect in the section's stage. */
+export function dotOnStage(sectionId: string, el: Element, phase: Phase): Rect | null {
+  const p = dotPlace(sectionId, el, phase);
+  if (!p || !view) return null;
+  const o = surfaceOrigin();
+  const c = clientToStage(sectionId, p.x + o.x, p.y + o.y);
+  const size = DOT_SIZE / view.layout.scale;
+  return { x: c.x - size / 2, y: c.y - size / 2, width: size, height: size };
+}
+
 export function elementIdAt(target: EventTarget | null): string | null {
   const node = target instanceof globalThis.Element ? target.closest(`[${ELEMENT_ID_ATTR}]`) : null;
   return node?.getAttribute(ELEMENT_ID_ATTR) ?? null;
@@ -177,5 +212,7 @@ export function resetScroll(): void {
   if (scroller) scroller.scrollTop = 0;
 }
 
+/** Diameter of a dot in screen pixels (see .overlay__dot). */
+export const DOT_SIZE = 7;
 /** Snap distance in screen pixels. */
 export const SNAP_PX = 6;

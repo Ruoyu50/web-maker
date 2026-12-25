@@ -115,3 +115,12 @@ export async function dragStage(page: Page, from: [number, number], to: [number,
   await drag(page, await stagePoint(page, 1, ...from), await stagePoint(page, 1, ...to));
   await page.keyboard.up('ControlOrMeta');
 }
+
+/** What is selected, e.g. ['Ball', 'Ball enter']. */
+export const selection = (page: Page) =>
+  page.evaluate(() => {
+    const mg = (window as any).__mg;
+    const { selectedIds, ghosts } = mg.useUi.getState();
+    const name = (id: string) => mg.useDocument.getState().project.sections.flatMap((s: any) => s.elements).find((e: any) => e.id === id)?.name;
+    return [...selectedIds.map(name), ...ghosts.map((g: any) => `${name(g.id)} ${g.phase}`)].sort() as string[];
+  });

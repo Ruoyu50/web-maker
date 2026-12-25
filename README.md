@@ -32,7 +32,8 @@ Pages autosave to the browser's IndexedDB; the last used page opens on launch.
   - **Selecting:** click selects one thing, an element or an Enter / Leave ghost. **Shift**-click
     adds or removes one; dragging from empty space selects everything in the frame, ghosts on show
     included (with **Shift**, it adds). Dragging any selected thing moves them all, within one
-    section. Clicking empty space deselects.
+    section. Clicking empty space deselects. Elements that aren't selected show a dot where they
+    enter from (filled) and leave to (hollow): hover to see the ghosts, press to select or drag one.
   - Hold **Shift** while dragging to keep to one axis.
   - Things snap to the section's edges and center and to other elements; hold ⌘ to turn
     snapping off.

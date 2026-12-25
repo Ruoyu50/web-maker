@@ -144,6 +144,13 @@ kbd {
 }
 .overlay__paths { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .overlay__path { stroke: var(--pose); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+/* A dot stands for a ghost that isn't on show; 22 px to press. */
+.overlay__dot { width: 22px; height: 22px; margin: -11px 0 0 -11px; cursor: pointer; }
+.overlay__dot-mark { position: absolute; left: 50%; top: 50%; background: var(--pose); border-color: var(--pose); opacity: 0.6; }
+.overlay__dot--hot .overlay__dot-mark { opacity: 1; }
+/* A hovered element's ghosts and paths, only to be seen. */
+.canvas .ghost--hint { filter: opacity(0.5); }
+.overlay__path-group--hint { opacity: 0.5; }
 .overlay__path-hit { stroke: transparent; stroke-width: 14; fill: none; pointer-events: stroke; }
 .overlay__path-group--hot .overlay__path { stroke-width: 3; }
 .overlay__path-end { outline: 2px solid var(--pose); }
@@ -296,8 +303,9 @@ kbd {
   padding: 2px 6px 2px 3px; border-radius: 3px; background: var(--panel-2); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); font-size: 11px; cursor: grabbing;
 }
 .ruler__drag-label .ruler__swatch { height: 12px; }
-.ruler__dot { width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); pointer-events: none; }
-.ruler__dot--out { background: transparent; border: 2px solid; box-shadow: none; }
+/* Dots on the ruler and on the canvas: filled for coming, hollow for going. */
+.ruler__dot, .overlay__dot-mark { width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); pointer-events: none; }
+.ruler__dot--out, .overlay__dot-mark--out { background: transparent; border: 2px solid; box-shadow: none; }
 .ruler__bar--static { cursor: inherit; pointer-events: none; }
 /* Preview's guides (G): the ruler floats over the right edge of the page. */
 .ruler--overlay {

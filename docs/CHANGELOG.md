@@ -1,5 +1,17 @@
 # Changelog
 
+## Dots for Enter and Leave, wider marquee
+
+### Editor
+- **Dots:** an element that isn't selected shows a small pale dot where it enters from (filled) and
+  where it leaves to (hollow), in the ruler's style. Press a dot to select that ghost, or drag it
+  right away. Elements and handles over a dot come first.
+- **Hovering** an element or one of its dots shows its ghosts and arrows faintly, except while
+  something is being dragged, drawn or typed.
+- **Marquee:** can start anywhere in the empty space around the page, also above and below it, and
+  selects whatever it touches. A dot it touches selects that ghost. If the section it starts in has
+  nothing in the frame, it takes what it touches in another section.
+
 ## Select and move together, pushpins on the ruler
 
 ### Editor

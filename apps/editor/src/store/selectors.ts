@@ -51,5 +51,14 @@ export function selectedParts(section: Section): Part[] {
 /** Elements with anything selected: the element itself or one of its ghosts. */
 export const ownerIds = (s: Pick<UiState, 'selectedIds' | 'ghosts'>): string[] => [...new Set([...s.selectedIds, ...s.ghosts.map((g) => g.id)])];
 
+/**
+ * The element whose ghosts show faintly because the pointer is on it or one of its dots. None while
+ * anything is being dragged, drawn or typed, nor when its ghosts are on show anyway.
+ */
+export function hintId(s: UiState): string | null {
+  const busy = s.dragging || s.marquee || s.drawRect || s.editingTextId || s.tool !== 'move' || s.mode !== 'edit';
+  return busy || !s.hoveredId || shownIds(s).includes(s.hoveredId) ? null : s.hoveredId;
+}
+
 /** Elements whose ghosts are on show. */
 export const shownIds = (s: Pick<UiState, 'selectedIds' | 'ghosts' | 'marquee'>): string[] => [...new Set([...ownerIds(s), ...(s.marquee?.shown ?? [])])];
