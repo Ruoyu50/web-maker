@@ -3,7 +3,7 @@ import { createEllipse, createProject, createSection, defaultFeel, migrateProjec
 import { defaultFadeOut } from '../src/model/behavior';
 import { exportFileName } from '../src/lib/exportName';
 import { createSampleProject } from '../src/sample/threeOrangeBalls';
-import { deleteSelection, nudge, pinForMoves, reorderSection, setFadingOut, setMoving, undo } from '../src/store/actions';
+import { deleteSelection, leaveGhosts, nudge, reorderSection, selectParts, setFadingOut, setMoving, setPin, switchPin, undo } from '../src/store/actions';
 import { useDocument } from '../src/store/documentStore';
 import { useUi } from '../src/store/uiStore';
 
@@ -52,10 +52,11 @@ describe('editor actions', () => {
     p.sections = [createSection('A'), createSection('B'), createSection('C')];
     p.sections[0]!.elements.push(createEllipse({ name: 'Ball' }));
     useDocument.getState().load(p);
-    useUi.getState().set({ sectionId: p.sections[0]!.id, selectedIds: [p.sections[0]!.elements[0]!.id], ghost: null });
+    useUi.getState().set({ sectionId: p.sections[0]!.id, selectedIds: [p.sections[0]!.elements[0]!.id], ghosts: [] });
   });
 
   const names = () => useDocument.getState().project!.sections.map((s) => s.name);
+  const section = () => useDocument.getState().project!.sections[0]!;
   const ball = () => useDocument.getState().project!.sections.flatMap((s) => s.elements).find((e) => e.name === 'Ball')!;
 
   it('reorders sections in one undo step', () => {
@@ -80,21 +81,74 @@ describe('editor actions', () => {
     nudge(10, 0);
     expect(ball().x).toBe(before.x + 10);
     expect(ball().enter!.pose.dx).toBe(before.enter!.pose.dx - 10);
-    useUi.getState().set({ ghost: 'enter' });
+    selectParts(section().id, [{ id: before.id, phase: 'enter' }]);
     nudge(0, 5);
     expect(ball()).toMatchObject({ x: before.x + 10, y: before.y });
     expect(ball().enter!.pose.dy).toBe(5);
     // Delete with the ghost selected turns off Enter; the element stays.
     deleteSelection();
     expect(ball().enter).toBeNull();
-    expect(useUi.getState().ghost).toBeNull();
+    expect(useUi.getState()).toMatchObject({ ghosts: [], selectedIds: [before.id] });
   });
 
-  it('pinning for moves pins the section and spreads them over it, in one undo step', () => {
+  it('home and ghosts selected together move together; the rest stays', () => {
+    setMoving('enter', true);
+    setMoving('leave', true);
+    const before = ball();
+    selectParts(section().id, [{ id: before.id, phase: 'home' }, { id: before.id, phase: 'enter' }]);
+    nudge(7, -3);
+    expect([ball().x, ball().y]).toEqual([before.x + 7, before.y - 3]);
+    expect(ball().enter!.pose).toEqual(before.enter!.pose);
+    expect(ball().leave!.pose).toMatchObject({ dx: before.leave!.pose.dx - 7, dy: 3 });
+    leaveGhosts();
+    expect(useUi.getState()).toMatchObject({ ghosts: [], selectedIds: [before.id] });
+  });
+
+  it('switching the pin off and on brings back its length, the height and all times, one undo step each', () => {
+    setMoving('enter', true);
+    setMoving('leave', true);
+    useDocument.getState().commit((p) => void (p.sections[0]!.height = 2.5));
+    const loose = { ...section(), elements: [ball()] };
+    switchPin(section().id);
+    setPin(section().id, () => 3);
+    useDocument.getState().commit((p) => {
+      Object.assign(p.sections[0]!.elements[0]!.enter!, { from: 0.2, to: 1.1 });
+      Object.assign(p.sections[0]!.elements[0]!.leave!, { from: 1.5, to: 2.8 });
+    });
+    const pinned = section();
+    const steps = useDocument.getState().past.length;
+    switchPin(section().id);
+    expect({ ...section(), pinMemory: undefined }).toEqual({ ...loose, pinMemory: undefined });
+    switchPin(section().id);
+    expect({ ...section(), pinMemory: undefined }).toEqual({ ...pinned, pinMemory: undefined });
+    expect(useDocument.getState().past).toHaveLength(steps + 2);
+    undo();
+    undo();
+    expect(section()).toEqual(pinned);
+    // Still a valid page, also after saving and loading.
+    switchPin(section().id);
+    const saved = useDocument.getState().project!;
+    expect(migrateProject(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+  });
+
+  it('a move added while the pin was off fits in with the ones brought back', () => {
+    switchPin(section().id);
+    setMoving('enter', true);
+    useDocument.getState().commit((p) => void (p.sections[0]!.elements[0]!.enter!.to = 2));
+    switchPin(section().id);
+    setMoving('leave', true);
+    switchPin(section().id);
+    const { enter, leave } = ball();
+    expect(enter!.from).toBe(0);
+    expect(leave!.to).toBe(2);
+    expect(enter!.to).toBeLessThanOrEqual(leave!.from);
+  });
+
+  it('pinning for the first time spreads the moves over the pinned stretch, in one undo step', () => {
     setMoving('enter', true);
     setMoving('leave', true);
     const before = useDocument.getState().project;
-    pinForMoves();
+    switchPin(section().id);
     expect(useDocument.getState().project!.sections[0]!.pin).toBe(2);
     expect([ball().enter, ball().leave]).toMatchObject([{ from: 0, to: 0.7 }, { from: 1.3, to: 2 }]);
     undo();

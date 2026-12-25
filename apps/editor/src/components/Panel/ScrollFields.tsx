@@ -11,13 +11,13 @@ import {
   type Element,
   type FeelName,
   type Phase,
+  type Pose,
   type Project,
   type Section,
 } from '@mg/schema';
 import { baseColor } from '@mg/engine';
 import { defaultPose } from '../../model/behavior';
-import { editFeel, editMoveTime, editPose, editSelected, pinForMoves, setFadingOut, setFeel, setMoving } from '../../store/actions';
-import { useUi } from '../../store/uiStore';
+import { editFeel, editMoveTime, editPose, editSelected, leaveGhosts, setFadingOut, setFeel, setMoving, switchPin } from '../../store/actions';
 import { CheckField } from '../fields/CheckField';
 import { ColorField } from '../fields/ColorField';
 import { NumberField } from '../fields/NumberField';
@@ -92,7 +92,7 @@ export function ScrollFields({ els, section }: { els: Element[]; section: Sectio
             Not pinned, so it can’t stay in place.
             {section.height !== 1 && ' A pinned section is one screen tall.'}
           </p>
-          <button onClick={pinForMoves} data-testid="pin-section">Pin this section</button>
+          <button onClick={() => switchPin(section.id)} data-testid="pin-section">Pin this section</button>
         </div>
       )}
 
@@ -174,27 +174,26 @@ function MoveRow({ phase, els }: { phase: Phase; els: Element[] }) {
   );
 }
 
-/** Replaces the style fields while a ghost is selected: how the element looks there. */
-export function PoseFields({ project, el, phase }: { project: Project; el: Element; phase: Phase }) {
-  const pose = el[phase]!.pose;
-  const color = baseColor(el);
+/** Replaces the style fields while only ghosts are selected: how the elements look there. */
+export function PoseFields({ project, ghosts }: { project: Project; ghosts: { el: Element; phase: Phase }[] }) {
+  const value = <T,>(read: (pose: Pose) => T) => shared(ghosts, ({ el, phase }) => read(el[phase]!.pose));
   return (
     <div className="panel-group panel-group--pose" data-testid="pose-fields">
-      {color !== null && (
+      {ghosts.every(({ el }) => baseColor(el) !== null) && (
         <ColorField
           label="Color"
           palette={project.palette}
-          value={pose.color ?? color}
-          onChange={(v, live) => editPose(phase, (p) => void (p.color = v === color ? null : v), live)}
+          value={shared(ghosts, ({ el, phase }) => el[phase]!.pose.color ?? baseColor(el)!)}
+          onChange={(v, live) => editPose((p, el) => void (p.color = v === baseColor(el) ? null : v), live)}
           testId="field-pose-color"
         />
       )}
-      <NumberField label="Opacity" value={pose.opacity} scale={100} min={0} max={1} suffix="%" onChange={(f, live) => editPose(phase, (p) => void (p.opacity = f(p.opacity)), live)} testId="field-pose-opacity" />
-      <NumberField label="Scale" value={pose.scale} scale={100} min={0.05} max={20} suffix="%" onChange={(f, live) => editPose(phase, (p) => void (p.scale = round2(f(p.scale))), live)} testId="field-pose-scale" />
-      <NumberField label="Rotate" value={pose.rotate} suffix="°" onChange={(f, live) => editPose(phase, (p) => void (p.rotate = round1(f(p.rotate))), live)} testId="field-pose-rotate" />
+      <NumberField label="Opacity" value={value((p) => p.opacity)} scale={100} min={0} max={1} suffix="%" onChange={(f, live) => editPose((p) => void (p.opacity = f(p.opacity)), live)} testId="field-pose-opacity" />
+      <NumberField label="Scale" value={value((p) => p.scale)} scale={100} min={0.05} max={20} suffix="%" onChange={(f, live) => editPose((p) => void (p.scale = round2(f(p.scale))), live)} testId="field-pose-scale" />
+      <NumberField label="Rotate" value={value((p) => p.rotate)} suffix="°" onChange={(f, live) => editPose((p) => void (p.rotate = round1(f(p.rotate))), live)} testId="field-pose-rotate" />
       <div className="floating-panel__actions">
-        <button onClick={() => editPose(phase, (p, e) => Object.assign(p, defaultPose(e, phase)))}>Reset</button>
-        <button className="pose-done" onClick={() => useUi.getState().set({ ghost: null })}>Done</button>
+        <button onClick={() => editPose((p, el, phase) => Object.assign(p, defaultPose(el, phase)))}>Reset</button>
+        <button className="pose-done" onClick={leaveGhosts}>Done</button>
       </div>
     </div>
   );

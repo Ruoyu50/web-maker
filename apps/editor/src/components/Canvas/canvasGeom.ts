@@ -1,8 +1,11 @@
-import { PAGE_WIDTH } from '@mg/schema';
+import { flushSync } from 'react-dom';
+import { PAGE_WIDTH, pageMap } from '@mg/schema';
 import { ELEMENT_ID_ATTR, SECTION_ID_ATTR, type PageView } from '@mg/engine';
 import { PASTEBOARD } from '../../model/behavior';
 import type { Point, Rect } from '../../model/geometry';
 import type { Placement } from '../../store/actions';
+import { useDocument } from '../../store/documentStore';
+import { ownerIds } from '../../store/selectors';
 import { useUi, type Mode } from '../../store/uiStore';
 
 /*
@@ -95,6 +98,15 @@ export function elementIdAt(target: EventTarget | null): string | null {
   return node?.getAttribute(ELEMENT_ID_ATTR) ?? null;
 }
 
+/** The topmost page element under a client point, looking through the overlay. */
+export function elementIdUnder(clientX: number, clientY: number): string | null {
+  for (const node of document.elementsFromPoint(clientX, clientY)) {
+    const id = elementIdAt(node);
+    if (id) return id;
+  }
+  return null;
+}
+
 /** The point at the middle of the viewport, in the section found there. */
 export function visibleCenter(): Placement | null {
   if (!scroller) return null;
@@ -124,7 +136,7 @@ export function setMode(mode: Mode): void {
   const ui = useUi.getState();
   if (ui.mode === mode) return;
   if (scroller && view) pendingScreens = scroller.scrollTop / view.layout.screen;
-  ui.set({ mode, editingTextId: null, hoveredId: null, marquee: null, drawRect: null, guides: null, pagePanelOpen: false, pagesOpen: false, ghost: null });
+  ui.set({ mode, editingTextId: null, hoveredId: null, marquee: null, drawRect: null, guides: null, pagePanelOpen: false, pagesOpen: false, ghosts: [], selectedIds: ownerIds(ui) });
 }
 
 export const toggleMode = () => setMode(useUi.getState().mode === 'edit' ? 'preview' : 'edit');
@@ -134,6 +146,29 @@ export function restorePendingScroll(): void {
   if (pendingScreens === null || !scroller || !view) return;
   scroller.scrollTop = pendingScreens * view.layout.screen;
   pendingScreens = null;
+}
+
+/**
+ * Run a change that makes sections longer or shorter (pinning) and keep the same part of the page
+ * in the window, also when the change is above it. (At the page's end there may not be room.)
+ */
+export function keepView(change: () => void): void {
+  const before = useDocument.getState().project;
+  if (!scroller || !view || !before) return change();
+  const at = scroller.scrollTop / view.layout.screen;
+  flushSync(change);
+  const after = useDocument.getState().project;
+  if (!after || after === before) return;
+  const old = pageMap(before.sections);
+  const i = Math.max(0, old.starts.filter((start) => start <= at + 1e-3).length - 1);
+  const [was, is] = [before.sections[i]!, after.sections[i]!];
+  let into = at - old.starts[i]!;
+  if (was.pin !== is.pin) {
+    // Past the pinned stretch the section scrolls away by this much; during it, it stands still.
+    const away = into - was.pin;
+    into = away > 1e-3 ? is.pin + Math.min(away, is.height) : Math.min(into, is.pin);
+  }
+  scroller.scrollTop = (pageMap(after.sections).starts[i]! + into) * view.layout.screen;
 }
 
 /** Back to the top, for a newly opened page. */

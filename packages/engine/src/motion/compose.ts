@@ -46,7 +46,8 @@ export function baseColor(el: Element): string | null {
 
 /**
  * The element's look for a motion state. With `reduced` (prefers-reduced-motion) nothing
- * moves, scales or rotates: appears become fades and moves keep only opacity and color.
+ * moves, scales or rotates: appears become fades, Enter keeps only opacity and color, and Leave
+ * fades the element out where it is (it would otherwise never go).
  */
 export function composeVisual(el: Element, state: MotionState, reduced = false, shifts: PoseShifts = {}): Visual {
   let tx = 0;
@@ -61,7 +62,7 @@ export function composeVisual(el: Element, state: MotionState, reduced = false, 
     // How far the element is from its normal pose (0) towards this one (1).
     const away = phase === 'enter' ? 1 - state.enter : state.leave;
     if (!pose || away === 0) continue;
-    opacity = lerp(opacity, pose.opacity, away);
+    opacity = lerp(opacity, reduced && phase === 'leave' ? 0 : pose.opacity, away);
     if (color !== null && pose.color) color = mixColor(color, pose.color, away);
     if (!reduced) {
       tx += (pose.dx + (shifts[phase]?.x ?? 0)) * away;

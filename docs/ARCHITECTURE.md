@@ -210,12 +210,18 @@ inside tall sections, and other elements' edges and centers, within 6 screen px.
 the scroller's top or bottom edge auto-scrolls and re-runs the drag each frame.
 
 **Enter and Leave on the canvas.** A selected element's ghosts are drawn by the engine; the overlay
-adds an outline to press, a name, and an SVG arrow to or from the element. `uiStore.ghost` says
-which ghost of the (single) selected element is selected instead of the element; any change of the
-selection clears it, and `activeGhost` ignores it if that move is gone. The ghost gestures
-(`startGhostMove`, `startGhostScale`, `startGhostRotate`) write only that pose. Where a ghost
-overlaps the element, the element wins unless the ghost is already selected; the name always
-reaches the ghost. `reachable` stops a drag while part of the ghost is still in the pasteboard.
+adds an outline to press, a name, and an SVG arrow to or from the element. An element has up to
+three *parts*: home, enter and leave (`model/transform.Part`). `uiStore.selectedIds` holds the
+selected homes and `uiStore.ghosts` the selected ghosts, always within one section; `selectedParts`
+joins them and `shownIds` says whose ghosts are on show (anything of the element is selected, or was
+when a marquee started). Every press on an element, a ghost or an arrow (= both its ends) goes
+through `gestures.startPress`, which decides what gets selected, and drags with one `startMove` →
+`model/transform.moveParts`: parts that aren't selected keep their place on the page. Shift is read
+from the keyboard during the drag, so pressing it midway works without moving the pointer. The
+handles are only there for elements alone or for a single ghost. Where a ghost overlaps its
+element, the element wins unless the ghost is already selected; the name always reaches the ghost.
+An arrow gives way to everything else, page elements included (`elementIdUnder`).
+`reachable` stops a drag while part of the ghost is still in the pasteboard.
 Dropping an element on another section takes its poses along.
 
 ### Scroll ruler
@@ -226,6 +232,12 @@ thing a move's `from` / `to` measure. Bars write ranges through `dragMoveTime`, 
 them and applies the timing rules (`model/behavior.setRange`) inside one gesture. Dragging a section's name computes an
 insertion point from the section midpoints and commits `reorderSection` on drop. Appear dots
 use the engine's `appearPoint` with the canvas's current layout.
+
+The pushpin beside a section's name runs `switchPin` (as do the section panel's checkbox and **Pin
+this section**). Pinned and not pinned are two states of a section, each with its own length, height
+and Enter / Leave times; `section.pinMemory` holds the one it isn't in, and `model/behavior.togglePin`
+swaps them. `canvasGeom.keepView` keeps the same part of the page in the window when a section above
+it changes length. In very short sections the name and pushpin shrink with the section.
 
 ### Edit / Preview
 

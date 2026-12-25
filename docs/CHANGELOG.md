@@ -1,5 +1,30 @@
 # Changelog
 
+## Select and move together, pushpins on the ruler
+
+### Editor
+- **Pushpin** beside every section name on the ruler: filled while the section is pinned, an outline
+  while it isn't. A click switches it without selecting the section or moving the page.
+- **Pinning remembers.** Unpinning and pinning again brings back the length, the section's height and
+  when things enter and leave (also through the section panel). Pinning for the first time spreads
+  the moves of all elements in the section over the pinned stretch.
+- **Select separately or together.** An element, its Enter and its Leave can each be selected, also
+  several at once and across elements of a section. Dragging any of them moves all that is selected.
+- **Drag an arrow** to move both its ends; hovering highlights them.
+- **Shift:** a click adds or removes on release; a drag keeps to one axis, whether Shift is pressed
+  before or during it, and never deselects.
+- **Marquee:** takes ghosts too and keeps them on show; around nothing it changes nothing. Dragging
+  from empty space between selected elements now draws a marquee instead of moving them.
+- Clicking (without dragging) one of several selected things selects just that one.
+- The element panel keeps clear of the arrows when there is room.
+
+### Schema
+- Sections have an optional `pinMemory`. Still version 4: pages without it open as they are.
+
+### Engine
+- With "reduce motion" on, an element that leaves fades out in place while it would leave.
+- `samples/three-orange-balls.html` is regenerated; the page itself is unchanged.
+
 ## Enter, stay, leave
 
 ### Editor

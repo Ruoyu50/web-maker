@@ -1,4 +1,4 @@
-import type { Element, Project, Section, TextRole } from '@mg/schema';
+import { PHASES, type Element, type Phase, type Project, type Section, type TextRole } from '@mg/schema';
 import { getElements } from '../../model/sectionOps';
 import { deleteSelection, duplicateSelection, editSelected, zOrder } from '../../store/actions';
 import { useUi } from '../../store/uiStore';
@@ -6,10 +6,12 @@ import { ColorField } from '../fields/ColorField';
 import { NumberField } from '../fields/NumberField';
 import { Segmented } from '../fields/Segmented';
 import { shared } from '../fields/mixed';
-import { activeGhost } from '../../store/selectors';
+import { selectedGhosts } from '../../store/selectors';
 import { PoseFields, ScrollFields } from './ScrollFields';
 
 const TITLES: Record<Element['type'], string> = { rect: 'Rectangle', ellipse: 'Circle', text: 'Text', image: 'Image' };
+
+const MOVE_NAMES: Record<Phase, string> = { enter: 'Enter', leave: 'Leave' };
 
 const ROLES: { value: TextRole; label: string; title: string }[] = [
   { value: 'h1', label: 'H1', title: 'Big headline' },
@@ -20,22 +22,23 @@ const ROLES: { value: TextRole; label: string; title: string }[] = [
 /** Style of the selected element(s). Type-specific fields show when all selected share a type. */
 export function ElementPanel({ project, section }: { project: Project; section: Section }) {
   const ids = useUi((s) => s.selectedIds);
-  const ghostPhase = useUi((s) => s.ghost);
+  const ghostRefs = useUi((s) => s.ghosts);
   const els = getElements(section, ids);
-  if (els.length === 0) return null;
-  const type = shared(els, (e) => e.type);
-  const title = els.length === 1 ? TITLES[els[0]!.type] : `${els.length} elements`;
-  const palette = project.palette;
-  const ghost = activeGhost(section, ids, ghostPhase);
-
-  if (ghost) {
+  const ghosts = selectedGhosts(section, ghostRefs);
+  if (els.length === 0) {
+    if (ghosts.length === 0) return null;
+    const [first] = ghosts;
     return (
       <>
-        <header className="floating-panel__title">{title} · {ghost.phase === 'enter' ? 'Enter' : 'Leave'}</header>
-        <PoseFields project={project} el={ghost.el} phase={ghost.phase} />
+        <header className="floating-panel__title">{ghosts.length === 1 ? `${TITLES[first!.el.type]} · ${MOVE_NAMES[first!.phase]}` : `${ghosts.length} selected`}</header>
+        <PoseFields project={project} ghosts={ghosts} />
       </>
     );
   }
+  const type = shared(els, (e) => e.type);
+  const name = els.length === 1 ? TITLES[els[0]!.type] : `${els.length} elements`;
+  const title = [name, ...PHASES.filter((p) => ghosts.some((g) => g.phase === p)).map((p) => MOVE_NAMES[p])].join(' + ');
+  const palette = project.palette;
 
   return (
     <>

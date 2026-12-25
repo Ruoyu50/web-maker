@@ -1,5 +1,5 @@
 import { MAX_PIN, MAX_SECTION_HEIGHT, MIN_SECTION_HEIGHT, type Project, type Section } from '@mg/schema';
-import { addSection, DEFAULT_PIN, deleteSection, moveSection, setPin, updateSection } from '../../store/actions';
+import { addSection, deleteSection, moveSection, setPin, switchPin, updateSection } from '../../store/actions';
 import { CheckField } from '../fields/CheckField';
 import { ColorField } from '../fields/ColorField';
 import { NumberField } from '../fields/NumberField';
@@ -44,7 +44,7 @@ export function SectionPanel({ project, section }: { project: Project; section: 
         label="Pin while scrolling"
         title="The section stays on screen while the page scrolls on; moves inside it play during that stretch"
         value={pinned}
-        onChange={(on) => setPin(section.id, on ? DEFAULT_PIN : 0)}
+        onChange={() => switchPin(section.id)}
         testId="field-pin"
       />
       {pinned && (
@@ -55,7 +55,7 @@ export function SectionPanel({ project, section }: { project: Project; section: 
           min={0.5}
           max={MAX_PIN}
           suffix="screens"
-          onChange={(f, live) => setPin(section.id, (old) => Math.max(0.5, f(old)), live)}
+          onChange={(f, live) => setPin(section.id, f, live)}
           testId="field-pin-length"
         />
       )}

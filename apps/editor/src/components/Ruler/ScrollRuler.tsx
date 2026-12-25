@@ -1,18 +1,22 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { pageMap, PHASES, sectionScreens, type Element, type Phase, type Project, type Section } from '@mg/schema';
 import { appearPoint, baseColor, type PageLayout } from '@mg/engine';
 import { trackPointer } from '../../lib/drag';
 import type { Edge } from '../../model/behavior';
-import { dragMoveTime, reorderSection, selectSection } from '../../store/actions';
+import { dragMoveTime, reorderSection, selectSection, switchPin } from '../../store/actions';
+import { ownerIds } from '../../store/selectors';
 import { useDocument } from '../../store/documentStore';
 import { useUi } from '../../store/uiStore';
-import { getScroller, getView } from '../Canvas/canvasGeom';
+import { getScroller, getView, keepView } from '../Canvas/canvasGeom';
 import { useCanvasTick } from '../Canvas/useCanvasTick';
 
 const DOT_X = 89;
 const BAR_LEFT = 98;
 const LANE = 9;
 const LANES = 6;
+/** Height of a section's name and pushpin. */
+const ROW = 14;
 /** Pointer travel (px) before pressing a section's name becomes a drag. */
 const DRAG_SLOP = 3;
 
@@ -30,6 +34,7 @@ interface Reorder {
  * timeline: the top edge of the window box is the current scroll position.
  * - Sections are blocks with their names; pinned stretches are hatched bands. Drag a name up
  *   or down to reorder the sections (like layers); click it to select the section and go there.
+ * - The pushpin beside a name shows whether the section is pinned, and switches it.
  * - Each element that enters or leaves has a lane showing when it enters, stays and leaves
  *   (MoveBar); drag the edges to change them.
  * - A dot marks where an Appear plays, a ring where an element fades out.
@@ -42,7 +47,7 @@ export function ScrollRuler({ project, readOnly = false }: { project: Project; r
   const trackRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
   const [reorder, setReorder] = useState<Reorder | null>(null);
-  const selectedIds = useUi((s) => s.selectedIds);
+  const selectedIds = useUi(useShallow(ownerIds));
 
   useLayoutEffect(() => {
     const track = trackRef.current!;
@@ -118,28 +123,32 @@ export function ScrollRuler({ project, readOnly = false }: { project: Project; r
         {k > 0 &&
           project.sections.map((s, i) => {
             const start = map.starts[i]!;
+            // A very short section gets a smaller first line, so nothing in it is cut off or overlaps.
+            const row = Math.max(4, Math.min(ROW, sectionScreens(s) * k - 2));
             const movers = s.elements.filter((el) => el.enter || el.leave);
             return (
               <div key={s.id}>
                 <div
                   className={`ruler__section ${reorder?.id === s.id ? 'ruler__section--dragging' : ''}`}
                   data-testid="ruler-section"
-                  style={{ top: start * k, height: sectionScreens(s) * k }}
+                  style={{ top: start * k, height: sectionScreens(s) * k, paddingTop: row < ROW ? 1 : 3 }}
                   title={`${s.name}: screens ${fmt(start)}–${fmt(start + sectionScreens(s))}`}
                 >
                   <span className="ruler__swatch" style={{ background: s.background }} />
                   <span
                     className={`ruler__name ${readOnly ? '' : 'ruler__name--draggable'}`}
                     data-testid="ruler-section-label"
+                    style={{ height: row, lineHeight: `${row}px`, fontSize: Math.min(11, row) }}
                     title={readOnly ? undefined : 'Drag to reorder sections; click to go to this section'}
                     onPointerDown={readOnly ? undefined : (e) => onNameDown(e, s, i)}
                   >
                     {s.name}
                   </span>
+                  <PinButton section={s} size={row} readOnly={readOnly} />
                 </div>
                 {s.pin > 0 && (
                   <div className="ruler__pin" data-testid="ruler-pin" style={{ top: start * k, height: s.pin * k }}>
-                    <span>Pinned {fmt(s.pin)}</span>
+                    {s.pin * k >= ROW * 2 + 5 && <span>Pinned {fmt(s.pin)}</span>}
                   </div>
                 )}
                 {layout && <Marks section={s} sectionStart={start} k={k} layout={layout} />}
@@ -176,6 +185,37 @@ export function ScrollRuler({ project, readOnly = false }: { project: Project; r
         )}
       </div>
     </aside>
+  );
+}
+
+/** Filled and orange while the section is pinned, a faint outline while it isn't. */
+function PinButton({ section, size, readOnly }: { section: Section; size: number; readOnly: boolean }) {
+  const on = section.pin > 0;
+  const now = on ? `Pinned: stays on screen for ${fmt(section.pin)} ${section.pin === 1 ? 'screen' : 'screens'} of scrolling` : 'Not pinned: scrolls on with the page';
+  const common = {
+    className: `ruler__pushpin ${on ? 'ruler__pushpin--on' : ''} ${readOnly ? 'ruler__pushpin--static' : ''}`,
+    'data-testid': 'ruler-pushpin',
+    style: { width: size, height: size },
+    // Neither the section's name nor the ruler (which would jump there) gets the press.
+    onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
+  };
+  const icon = (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M5 1.5h6v1.6l-1 .8v3.3l2.2 2v1.5H8.7V14L8 15.2 7.3 14v-3.3H3.8V9.2l2.2-2V3.9l-1-.8z" />
+    </svg>
+  );
+  if (readOnly) return <span {...common} role="img" aria-label={`${section.name}: ${now}`} title={now}>{icon}</span>;
+  return (
+    <button
+      {...common}
+      type="button"
+      aria-pressed={on}
+      aria-label={`Pin ${section.name}`}
+      title={`${now}. Click to ${on ? 'stop pinning it' : 'pin it'}.`}
+      onClick={() => keepView(() => switchPin(section.id))}
+    >
+      {icon}
+    </button>
   );
 }
 

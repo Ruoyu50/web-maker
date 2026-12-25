@@ -33,6 +33,14 @@ describe('composeVisual', () => {
     expect(composeVisual(el, { ...REST, enter: 0.9, leave: 0.1 }).transform).toBe('translate(10px, 12px) rotate(6deg) scale(1.045)');
   });
 
+  it('with reduced motion Leave fades the element out in place', () => {
+    const el = ball();
+    el.leave = { pose: { dx: 400, dy: 0, scale: 0.5, rotate: -30, opacity: 1, color: null }, from: 1, to: 2, clearWindow: true };
+    expect([0, 0.25, 1].map((leave) => composeVisual(el, { ...REST, leave }, true))).toMatchObject([
+      { transform: '', opacity: 1 }, { transform: '', opacity: 0.75 }, { transform: '', opacity: 0 },
+    ]);
+  });
+
   it('combines appear, move and parallax in one transform', () => {
     const el = createText({ text: 'Hi' });
     el.appear = { type: 'rise', stagger: false, fadeOut: null };

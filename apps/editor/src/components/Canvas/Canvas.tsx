@@ -1,17 +1,17 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPageView, createScrollPlayer, prefersReducedMotion, type PageView, type ScrollPlayer } from '@mg/engine';
 import type { Project } from '@mg/schema';
-import { useProject } from '../../store/selectors';
+import { shownIds, useProject } from '../../store/selectors';
 import { useDocument } from '../../store/documentStore';
 import { useUi } from '../../store/uiStore';
-import { clearSelection, selectSection } from '../../store/actions';
+import { clearSelection, editText, selectSection } from '../../store/actions';
 import { addImageFiles } from '../../lib/addImageFiles';
-import { sectionOf, selectionBounds } from '../../model/sectionOps';
+import { sectionOf } from '../../model/sectionOps';
 import { Overlay } from './Overlay';
 import { PreviewGuides } from './PreviewGuides';
 import { TextEditor } from './TextEditor';
 import { clientToStage, elementIdAt, fitPage, registerCanvas, restorePendingScroll, sectionAt } from './canvasGeom';
-import { startDraw, startMarquee, startMove } from './gestures';
+import { startDraw, startMarquee, startPress } from './gestures';
 import { notifyCanvasChanged } from './useCanvasTick';
 
 /**
@@ -26,7 +26,8 @@ export function Canvas() {
   const mode = useUi((s) => s.mode);
   const tool = useUi((s) => s.tool);
   const editingTextId = useUi((s) => s.editingTextId);
-  const selectedIds = useUi((s) => s.selectedIds);
+  /** Elements whose Enter and Leave ghosts are on show (joined, so it only changes when they do). */
+  const ghostKey = useUi((s) => shownIds(s).join(' '));
   const previewGuides = useUi((s) => s.previewGuides);
   const playerRef = useRef<ScrollPlayer | null>(null);
 
@@ -67,11 +68,11 @@ export function Canvas() {
     view.update(project, {
       invisibleIds: editingTextId ? new Set([editingTextId]) : undefined,
       // Motion path: a selected element also shows where it enters from and leaves to.
-      ghostIds: edit ? new Set(selectedIds) : undefined,
+      ghostIds: edit ? new Set(ghostKey.split(' ')) : undefined,
     });
     syncTextHeights(project, view);
     notifyCanvasChanged();
-  }, [project, editingTextId, mode, selectedIds]);
+  }, [project, editingTextId, mode, ghostKey]);
 
   // Preview plays the scroll behaviors; leaving it puts every element back in its normal pose.
   useLayoutEffect(() => {
@@ -97,43 +98,23 @@ export function Canvas() {
     if (!editing || e.button !== 0 || !doc) return;
     const ui = useUi.getState();
     const sectionId = sectionAt(e.clientX, e.clientY);
-    // Above or below the page.
-    if (!sectionId) return ui.tool === 'move' ? clearSelection() : undefined;
-    if (ui.tool !== 'move') return startDraw(e, ui.tool, sectionId);
+    if (ui.tool !== 'move') return sectionId ? startDraw(e, ui.tool, sectionId) : undefined;
 
     const id = elementIdAt(e.target);
     const owner = id ? sectionOf(doc, id) : undefined;
-    if (id && owner) {
-      const sameSection = owner.id === ui.sectionId;
-      if (e.shiftKey && sameSection) {
-        ui.toggleSelect(id);
-        if (!useUi.getState().selectedIds.includes(id)) return;
-      } else if (!(sameSection && ui.selectedIds.includes(id))) {
-        ui.select([id], owner.id);
-      } else {
-        // From one of its ghosts back to the element itself.
-        ui.set({ ghost: null });
-      }
-      return startMove(e, owner);
-    }
+    if (id && owner) return startPress(e, owner, [{ id, phase: 'home' }]);
 
-    // Empty space inside a multi-selection's bounds still drags the selection.
-    const section = doc.sections.find((s) => s.id === sectionId)!;
-    if (ui.sectionId === sectionId && ui.selectedIds.length > 1 && !e.shiftKey) {
-      const b = selectionBounds(section, ui.selectedIds);
-      const p = clientToStage(sectionId, e.clientX, e.clientY);
-      if (b && p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height) return startMove(e, section);
-    }
-    if (!e.shiftKey || ui.sectionId !== sectionId) selectSection(sectionId);
-    startMarquee(e, sectionId, e.shiftKey);
+    // Empty space (also above or below the page).
+    ui.set({ editingTextId: null });
+    startMarquee(e, sectionId ?? ui.sectionId ?? doc.sections[0]!.id, () => {
+      if (e.shiftKey) return;
+      if (sectionId) selectSection(sectionId);
+      else clearSelection();
+    });
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
-    const doc = useDocument.getState().project;
-    const id = editing && doc ? elementIdAt(e.target) : null;
-    const owner = id && doc ? sectionOf(doc, id) : undefined;
-    const el = owner?.elements.find((x) => x.id === id);
-    if (owner && el?.type === 'text') useUi.getState().set({ sectionId: owner.id, selectedIds: [el.id], editingTextId: el.id });
+    if (editing) editText(elementIdAt(e.target));
   };
 
   const onPointerMove = (e: React.PointerEvent) => {

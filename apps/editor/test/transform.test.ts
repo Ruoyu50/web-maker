@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { aabb, corners, normalizeAngle } from '../src/model/geometry';
+import { aabb, corners, lineCrosses, normalizeAngle } from '../src/model/geometry';
 import { reorderZ, transferElements } from '../src/model/sectionOps';
 import { snapBox, snapTargets, snapValue } from '../src/model/snap';
-import { moveElements, resizeBox, rotateElements, scaleElements } from '../src/model/transform';
+import { moveParts, resizeBox, rotateElements, scaleElements } from '../src/model/transform';
 import { names, rect, sectionWith } from './helpers';
 
 const close = (a: number, b: number) => expect(a).toBeCloseTo(b, 6);
 
 describe('geometry', () => {
+  it('knows whether a line touches a rect', () => {
+    const r = { x: 10, y: 10, width: 10, height: 10 };
+    expect([lineCrosses({ x: 0, y: 15 }, { x: 30, y: 15 }, r), lineCrosses({ x: 0, y: 0 }, { x: 30, y: 30 }, r)]).toEqual([true, true]);
+    expect([lineCrosses({ x: 0, y: 5 }, { x: 30, y: 5 }, r), lineCrosses({ x: 0, y: 15 }, { x: 5, y: 15 }, r), lineCrosses({ x: 0, y: 25 }, { x: 25, y: 35 }, r)]).toEqual([false, false, false]);
+  });
+
   it('computes rotated corners and bounds', () => {
     const b = { x: 0, y: 0, width: 100, height: 100, rotation: 90 };
     close(corners(b)[0]!.x, 100);
@@ -60,7 +66,7 @@ describe('element transforms', () => {
     const a = rect(0, 0);
     const b = rect(200, 0);
     const s = sectionWith(a, b);
-    moveElements(s, [a.id], 10, 5);
+    moveParts(s, ([a.id]).map((id) => ({ id, phase: 'home' as const })), 10, 5);
     expect([a.x, a.y, b.x]).toEqual([10, 5, 200]);
   });
 

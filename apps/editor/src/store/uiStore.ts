@@ -19,6 +19,12 @@ export interface SectionRect {
   rect: Rect;
 }
 
+/** A selected Enter or Leave ghost. */
+export interface GhostRef {
+  id: string;
+  phase: Phase;
+}
+
 /** Editor state that is NOT part of the document and is not undoable. */
 export interface UiState {
   mode: Mode;
@@ -26,7 +32,10 @@ export interface UiState {
   sectionId: string | null;
   /** The section itself is selected (its settings panel is open). */
   sectionSelected: boolean;
+  /** Elements selected themselves (where they stay). */
   selectedIds: string[];
+  /** Selected Enter / Leave ghosts, on top of `selectedIds`. Setting only `selectedIds` clears them. */
+  ghosts: GhostRef[];
   hoveredId: string | null;
   tool: Tool;
   editingTextId: string | null;
@@ -37,11 +46,6 @@ export interface UiState {
   pagesOpen: boolean;
   /** Another page is being opened or deleted: editing is blocked for that moment. */
   switching: boolean;
-  /**
-   * The selected element's Enter or Leave ghost is selected instead of the element itself (one
-   * element only; see `activeGhost`). Any change of the selection ends it.
-   */
-  ghost: Phase | null;
   /** Preview shows section boundaries and the scroll ruler (G). Off by default; kept for the session. */
   previewGuides: boolean;
   /** A short message in the top bar, e.g. the size of an export. */
@@ -49,12 +53,12 @@ export interface UiState {
   /** Something went wrong with a page. Shown until dismissed or the next page operation. */
   problem: string | null;
   saveStatus: SaveStatus;
-  marquee: SectionRect | null;
+  /** The rubber band. `shown`: elements whose ghosts were on show when it started; they stay on show. */
+  marquee: (SectionRect & { shown: string[] }) | null;
   drawRect: SectionRect | null;
   guides: Guides | null;
 
-  select(ids: string[], sectionId?: string): void;
-  toggleSelect(id: string): void;
+  select(ids: string[], sectionId?: string, ghosts?: GhostRef[]): void;
   set(partial: Partial<UiState>): void;
 }
 
@@ -63,6 +67,7 @@ export const useUi = create<UiState>()((set) => ({
   sectionId: null,
   sectionSelected: false,
   selectedIds: [],
+  ghosts: [],
   hoveredId: null,
   tool: 'move',
   editingTextId: null,
@@ -70,7 +75,6 @@ export const useUi = create<UiState>()((set) => ({
   pagePanelOpen: false,
   pagesOpen: false,
   switching: false,
-  ghost: null,
   previewGuides: false,
   notice: null,
   problem: null,
@@ -79,18 +83,12 @@ export const useUi = create<UiState>()((set) => ({
   drawRect: null,
   guides: null,
 
-  select: (ids, sectionId) =>
+  select: (ids, sectionId, ghosts = []) =>
     set((s) => ({
       selectedIds: [...new Set(ids)],
       sectionId: sectionId ?? s.sectionId,
       sectionSelected: false,
-      ghost: null,
+      ghosts,
     })),
-  toggleSelect: (id) =>
-    set((s) => ({
-      sectionSelected: false,
-      ghost: null,
-      selectedIds: s.selectedIds.includes(id) ? s.selectedIds.filter((x) => x !== id) : [...s.selectedIds, id],
-    })),
-  set: (partial) => set('selectedIds' in partial ? { ghost: null, ...partial } : partial),
+  set: (partial) => set('selectedIds' in partial ? { ghosts: [], ...partial } : partial),
 }));

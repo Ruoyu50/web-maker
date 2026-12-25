@@ -1,4 +1,5 @@
 import {
+  MAX_PIN,
   neutralPose,
   PAGE_WIDTH,
   PHASES,
@@ -6,6 +7,7 @@ import {
   stageHeight,
   type Element,
   type Phase,
+  type PinMemory,
   type Pose,
   type Section,
 } from '@mg/schema';
@@ -196,4 +198,54 @@ export function fitToPin(el: Element, old: number, pin: number): void {
     enter.to = leave.from;
     enter.from = tidy(Math.min(enter.from, enter.to - MIN_RANGE));
   }
+}
+
+/** Screens a section stays pinned for when it is pinned for the first time. */
+export const DEFAULT_PIN = 2;
+
+/** Change how long a pinned section stays pinned. */
+export function setPinLength(s: Section, pin: number): void {
+  const old = s.pin;
+  s.pin = Math.max(0.5, Math.min(MAX_PIN, Math.round(pin * 2) / 2));
+  for (const el of s.elements) fitToPin(el, old, s.pin);
+}
+
+/**
+ * Pin a section, or stop pinning it. Being pinned and not are two states that each keep their own
+ * length, height and Enter / Leave times, so switching back brings back what was there. A move
+ * without times for the pinned state gets the default ones, spread over the pinned stretch.
+ */
+export function togglePin(s: Section, sectionStart: number): void {
+  const back = s.pinMemory;
+  const times: PinMemory['times'] = {};
+  for (const el of s.elements) if (el.enter || el.leave) times[el.id] = { enter: rangeOf(el, 'enter'), leave: rangeOf(el, 'leave') };
+  s.pinMemory = { pin: s.pin, height: s.height, times };
+  const on = s.pin === 0;
+  s.pin = on ? back?.pin || DEFAULT_PIN : 0;
+  // A pinned section's stage is one screen tall.
+  s.height = on ? 1 : (back?.height ?? s.height);
+  for (const el of s.elements) {
+    let mixed = false;
+    for (const phase of PHASES) {
+      const move = el[phase];
+      if (!move) continue;
+      const known = back?.times[el.id]?.[phase];
+      if (known) Object.assign(move, known);
+      else {
+        mixed = true;
+        if (on) Object.assign(move, defaultRange(el, phase, s, sectionStart));
+      }
+    }
+    if (!mixed) continue;
+    if (on) fitToPin(el, s.pin, s.pin);
+    else if (el.enter && el.leave && el.leave.from < el.enter.to) {
+      el.leave.from = el.enter.to;
+      el.leave.to = tidy(Math.max(el.leave.to, el.leave.from + MIN_RANGE));
+    }
+  }
+}
+
+function rangeOf(el: Element, phase: Phase): Range | null {
+  const move = el[phase];
+  return move && { from: move.from, to: move.to };
 }

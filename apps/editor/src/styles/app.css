@@ -105,7 +105,7 @@ kbd {
 
 /* ---------- canvas (the page) ---------- */
 .canvas { position: relative; overflow: hidden; background: #111; min-height: 0; }
-.canvas__scroller { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; outline: none; }
+.canvas__scroller { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; outline: none; overflow-anchor: none; }
 .canvas--edit .canvas__scroller { user-select: none; -webkit-user-select: none; }
 /* The empty space around the page in Edit; shapes in the page's dark color still show on it. */
 .canvas--edit { background: #3a3a3a; }
@@ -136,12 +136,17 @@ kbd {
 .overlay__ghost { outline: 1px dashed var(--pose); pointer-events: auto; cursor: pointer; }
 .overlay__ghost:hover { background: rgba(255, 176, 32, 0.08); }
 .overlay__ghost--active { outline: 0; cursor: move; }
+.overlay__ghost--selected { outline: 2px solid var(--pose); cursor: move; }
+.overlay__ghost--hot { outline: 2px solid var(--pose); background: rgba(255, 176, 32, 0.08); }
 .overlay__ghost-tag {
   background: var(--pose); color: #111; font-size: 10px; line-height: 16px; font-weight: 600; text-align: center;
   border-radius: 2px; pointer-events: auto; cursor: pointer;
 }
 .overlay__paths { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .overlay__path { stroke: var(--pose); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+.overlay__path-hit { stroke: transparent; stroke-width: 14; fill: none; pointer-events: stroke; }
+.overlay__path-group--hot .overlay__path { stroke-width: 3; }
+.overlay__path-end { outline: 2px solid var(--pose); }
 .overlay__path-start { fill: var(--pose); }
 .overlay__arrow { fill: var(--pose); }
 .overlay__size {
@@ -248,9 +253,9 @@ kbd {
 .ruler { flex: none; width: 168px; background: var(--panel); border-left: 1px solid var(--line); padding: 10px 8px; user-select: none; }
 .ruler__track { position: relative; height: 100%; cursor: pointer; }
 .ruler__track > div > div, .ruler__view { position: absolute; }
-.ruler__section { left: 0; right: 0; border-top: 1px solid var(--line); display: flex; gap: 6px; padding-top: 3px; overflow: hidden; }
+.ruler__section { left: 0; right: 0; border-top: 1px solid var(--line); display: flex; gap: 6px; overflow: hidden; }
 .ruler__swatch { flex: none; width: 6px; align-self: stretch; margin-bottom: 1px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15); }
-.ruler__name { position: relative; z-index: 1; align-self: flex-start; background: var(--panel); padding-right: 3px; font-size: 11px; line-height: 1.2; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 78px; }
+.ruler__name { position: relative; z-index: 1; align-self: flex-start; background: var(--panel); padding-right: 3px; font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ruler__pin {
   left: 12px; width: 74px; border-radius: 2px; pointer-events: none;
   background: repeating-linear-gradient(135deg, rgba(255, 90, 31, 0.35) 0 4px, transparent 4px 8px);
@@ -270,7 +275,18 @@ kbd {
   left: -4px; right: -4px; border: 1px solid rgba(13, 153, 255, 0.9); border-top-width: 2px; border-radius: 3px;
   background: rgba(13, 153, 255, 0.1); pointer-events: none;
 }
-.ruler__name { max-width: 74px; border-radius: 2px; }
+.ruler__name { max-width: 56px; border-radius: 2px; }
+.ruler__pushpin {
+  position: relative; z-index: 1; flex: none; display: block; margin: 0 0 0 -4px; padding: 0; border: 0; border-radius: 2px;
+  background: var(--panel); color: var(--text); cursor: pointer;
+}
+.ruler__pushpin svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; opacity: 0.45; }
+.ruler__pushpin--on { color: #ff7a47; }
+.ruler__pushpin--on svg { fill: currentColor; opacity: 1; }
+.ruler__pushpin:not(.ruler__pushpin--static):hover { background: var(--panel-2); }
+.ruler__pushpin:hover svg { opacity: 1; }
+.ruler__pushpin--static { cursor: default; }
+.ruler__pushpin--static:not(.ruler__pushpin--on):hover svg { opacity: 0.45; }
 .ruler__name--draggable { cursor: grab; }
 .ruler__name--draggable:hover { background: var(--panel-2); }
 .ruler__section--dragging { opacity: 0.4; }
@@ -288,7 +304,7 @@ kbd {
   position: absolute; top: 0; right: 0; bottom: 0; z-index: 6;
   background: rgba(44, 44, 44, 0.88); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
 }
-.ruler--overlay .ruler__name { background: transparent; }
+.ruler--overlay .ruler__name, .ruler--overlay .ruler__pushpin { background: transparent; }
 .ruler--overlay .ruler__pin span { background: rgba(44, 44, 44, 0.9); }
 
 /* ---------- preview guides (G) ---------- */

@@ -1,11 +1,12 @@
-import type { Element, Phase, Pose, Section } from '@mg/schema';
+import { PHASES, type Element, type Phase, type Pose, type Section } from '@mg/schema';
 import { trackPointer } from '../../lib/drag';
 import { posedBox, reachable } from '../../model/behavior';
-import { aabb, center, intersects, normalizeAngle, rectFromPoints, type Box, type Point, type Rect } from '../../model/geometry';
+import { aabb, center, intersects, normalizeAngle, rectFromPoints, unionRects, type Box, type Point, type Rect } from '../../model/geometry';
 import { byId, elementBounds, getElements, selectionBounds } from '../../model/sectionOps';
 import { snapBox, snapTargets, snapValue, type SnapTargets } from '../../model/snap';
-import { moveElements, resizeBox, rotateElements, scaleElements, setBox, type HandleDir } from '../../model/transform';
-import { addElement, editPose, editSectionGesture, moveToSection, type ShapeKind } from '../../store/actions';
+import { moveParts, resizeBox, rotateElements, samePart, scaleElements, setBox, type HandleDir, type Part } from '../../model/transform';
+import { addElement, editPose, editSectionGesture, moveToSection, selectParts, type ShapeKind } from '../../store/actions';
+import { selectedParts, shownIds } from '../../store/selectors';
 import { useDocument } from '../../store/documentStore';
 import { useUi } from '../../store/uiStore';
 import { clientToStage, getScroller, getView, sectionAt, SNAP_PX, stageFrame } from './canvasGeom';
@@ -35,7 +36,7 @@ const MAX_SCROLL_STEP = 22;
  * While the pointer is near (or past) the top or bottom of the page scroller, scroll it and
  * re-run the drag so the dragged thing stays under the pointer. Returns a stop function.
  */
-function autoScroll(last: () => PointerEvent | null, apply: (ev: PointerEvent) => void): () => void {
+function autoScroll(last: () => PointerEvent | null, apply: () => void): () => void {
   let raf = requestAnimationFrame(function tick() {
     const ev = last();
     const sc = getScroller();
@@ -47,7 +48,7 @@ function autoScroll(last: () => PointerEvent | null, apply: (ev: PointerEvent) =
       if (step) {
         const before = sc.scrollTop;
         sc.scrollTop += step * MAX_SCROLL_STEP;
-        if (sc.scrollTop !== before) apply(ev);
+        if (sc.scrollTop !== before) apply();
       }
     }
     raf = requestAnimationFrame(tick);
@@ -56,59 +57,125 @@ function autoScroll(last: () => PointerEvent | null, apply: (ev: PointerEvent) =
 }
 
 /**
- * Drag the selection. Snaps its bounds to the section and other elements (hold Cmd/Ctrl to
- * turn snapping off). Dropped over another section, the elements move into it. Near the top
- * or bottom edge the page scrolls along. Where they enter from and leave to stays put.
+ * Press places of elements (`parts`): an element, a ghost, or a path (both its ends).
+ * - Without Shift, something unselected is selected at once, alone; something selected keeps the
+ *   whole selection, unless the pointer is released without dragging (then `click`, or it alone,
+ *   is selected).
+ * - With Shift nothing changes until the pointer is released (toggle) or dragged (add).
+ * Dragging moves everything selected, as one undo step.
  */
-export function startMove(e: React.PointerEvent, section: Section) {
-  const ids = ui().selectedIds.filter((id) => section.elements.some((el) => el.id === id));
-  if (ids.length === 0) return;
+export function startPress(e: React.PointerEvent, section: Section, parts: Part[], click?: Part[]) {
+  const had = ui().sectionId === section.id ? selectedParts(section) : [];
+  const has = (p: Part) => had.some((q) => samePart(p, q));
+  const selected = parts.every(has);
+  const add = e.shiftKey;
+  if (!add && !selected) selectParts(section.id, parts);
+  startMove(e, section, parts, {
+    start: () => add && !selected && selectParts(section.id, [...had, ...parts.filter((p) => !has(p))]),
+    click() {
+      if (!add) return selectParts(section.id, click ?? parts);
+      selectParts(section.id, selected ? had.filter((p) => !parts.some((q) => samePart(p, q))) : [...had, ...parts.filter((p) => !has(p))]);
+    },
+  });
+}
+
+/**
+ * Drag the selection. Snaps its bounds to the section and other elements (hold Cmd/Ctrl to turn
+ * snapping off); Shift, at any time during the drag, keeps it to one axis. Places that aren't
+ * selected stay put. Ghosts can go outside the page on every side, but stay within reach.
+ *
+ * Elements dropped over another section move into it (judged by the pointer when an element was
+ * grabbed, else by where the elements are). Dragging an element near the top or bottom edge
+ * scrolls the page along.
+ */
+function startMove(e: React.PointerEvent, section: Section, grabbed: Part[], on: { start(): void; click(): void }) {
   const start = clientToStage(section.id, e.clientX, e.clientY);
-  const bounds = selectionBounds(section, ids)!;
-  const targets = snapTargets(section, ids);
-  let started = false;
-  let over: string | null = section.id;
-  let lastEv: PointerEvent | null = null;
+  const byElement = grabbed.every((p) => p.phase === 'home');
+  let last: PointerEvent | null = null;
+  let shift = e.shiftKey;
   let stopScroll = () => {};
-  const handlers = {
-    move(ev: PointerEvent) {
-      lastEv = ev;
-      if (!started) {
+  let drag: ReturnType<typeof begin> | null = null;
+  let over: string | null = null;
+
+  const begin = () => {
+    on.start();
+    const parts = selectedParts(section);
+    const els = byId(section);
+    const homes = parts.filter((p) => p.phase === 'home').map((p) => p.id);
+    const ghosts = parts.flatMap(({ id, phase }) => (phase === 'home' ? [] : [{ id, box: aabb(posedBox(els.get(id)!, phase)) }]));
+    const bounds = selectionBounds(section, homes) ?? unionRects(ghosts.map((g) => g.box))!;
+    doc().beginGesture();
+    ui().set({ dragging: true });
+    if (homes.length) liftSection(section.id, true);
+    if (byElement) stopScroll = autoScroll(() => last, apply);
+    return { parts, homes, ghosts, bounds, targets: snapTargets(section, homes), from: byElement ? section.id : sectionUnder(section.id, bounds) };
+  };
+  const apply = () => {
+    if (!drag || !last) return;
+    const p = clientToStage(section.id, last.clientX, last.clientY);
+    const { dx, dy, guides } = dragOffset(last, shift, p.x - start.x, p.y - start.y, drag.bounds, drag.targets);
+    const d = { dx: Math.round(dx), dy: Math.round(dy) };
+    for (const { id, box } of drag.ghosts) {
+      const r = reachable(box, d.dx, d.dy, section);
+      d.dx = r.dx;
+      // Together with its element it may go down or up into another section.
+      if (!drag.homes.includes(id)) d.dy = r.dy;
+    }
+    const { parts, homes, bounds } = drag;
+    editSectionGesture((s) => moveParts(s, parts, d.dx, d.dy));
+    if (homes.length) over = byElement ? sectionAt(last.clientX, last.clientY) : sectionUnder(section.id, { ...bounds, x: bounds.x + d.dx, y: bounds.y + d.dy });
+    ui().set({ guides: { sectionId: section.id, ...guides } });
+  };
+  /** Shift counts from the moment it is pressed or released, without waiting for the pointer. */
+  const onKey = (ev: KeyboardEvent) => {
+    if (ev.key !== 'Shift') return;
+    shift = ev.type === 'keydown';
+    apply();
+  };
+  window.addEventListener('keydown', onKey);
+  window.addEventListener('keyup', onKey);
+
+  trackPointer({
+    move(ev) {
+      last = ev;
+      shift = ev.shiftKey;
+      if (!drag) {
         if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < DRAG_THRESHOLD) return;
-        started = true;
-        doc().beginGesture();
-        ui().set({ dragging: true });
-        liftSection(section.id, true);
-        stopScroll = autoScroll(() => lastEv, (last) => handlers.move(last));
+        drag = begin();
       }
-      const p = clientToStage(section.id, ev.clientX, ev.clientY);
-      const { dx, dy, guides } = dragOffset(ev, p.x - start.x, p.y - start.y, bounds, targets);
-      editSectionGesture((s) => moveElements(s, ids, Math.round(dx), Math.round(dy)));
-      over = sectionAt(ev.clientX, ev.clientY);
-      ui().set({ guides: { sectionId: section.id, ...guides } });
+      apply();
     },
     up() {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKey);
       stopScroll();
+      if (!drag) return on.click();
       liftSection(section.id, false);
       ui().set({ guides: null, dragging: false });
-      if (!started) return;
-      if (over && over !== section.id) {
+      if (over && over !== section.id && over !== drag.from) {
         const from = stageFrame(section.id);
         const to = stageFrame(over);
         if (from && to) {
-          moveToSection(ids, section.id, over, Math.round((from.top - to.top) / from.scale), section);
-          ui().set({ sectionId: over });
+          const { homes, parts } = drag;
+          moveToSection(homes, section.id, over, Math.round((from.top - to.top) / from.scale), section);
+          selectParts(over, parts.filter((p) => homes.includes(p.id)));
         }
       }
       doc().endGesture();
     },
-  };
-  trackPointer(handlers);
+  });
+}
+
+/** The section band that the middle of a stage rect is over. */
+function sectionUnder(sectionId: string, r: Rect): string | null {
+  const f = stageFrame(sectionId);
+  const c = center(r);
+  return f && sectionAt(f.left + c.x * f.scale, f.top + c.y * f.scale);
 }
 
 /** A drag's offset with Shift (one axis only) and snapping (off with Cmd/Ctrl), and the guides to show. */
-function dragOffset(ev: PointerEvent, dx: number, dy: number, bounds: Rect, targets: SnapTargets) {
-  if (ev.shiftKey) {
+function dragOffset(ev: PointerEvent, shift: boolean, dx: number, dy: number, bounds: Rect, targets: SnapTargets) {
+  if (shift) {
     if (Math.abs(dx) > Math.abs(dy)) dy = 0;
     else dx = 0;
   }
@@ -116,51 +183,16 @@ function dragOffset(ev: PointerEvent, dx: number, dy: number, bounds: Rect, targ
   if (!(ev.metaKey || ev.ctrlKey)) {
     const snap = snapBox({ ...bounds, x: bounds.x + dx, y: bounds.y + dy }, targets, threshold());
     // With Shift the locked axis stays put.
-    if (!(ev.shiftKey && dx === 0)) {
+    if (!(shift && dx === 0)) {
       dx += snap.dx;
       guides.xs = snap.xs;
     }
-    if (!(ev.shiftKey && dy === 0)) {
+    if (!(shift && dy === 0)) {
       dy += snap.dy;
       guides.ys = snap.ys;
     }
   }
   return { dx, dy, guides };
-}
-
-/**
- * Select an element's Enter or Leave ghost and drag it. Only that pose changes. It snaps like an
- * element does (also to the element's own place), can go outside the page on every side, and
- * always stays within reach. `click` runs if the pointer is released without dragging.
- */
-export function startGhostMove(e: React.PointerEvent, section: Section, el: Element, phase: Phase, click?: () => void) {
-  ui().select([el.id], section.id);
-  ui().set({ ghost: phase });
-  const pose = el[phase]!.pose;
-  const start = clientToStage(section.id, e.clientX, e.clientY);
-  const bounds = aabb(posedBox(el, phase));
-  const targets = snapTargets(section, []);
-  let started = false;
-  trackPointer({
-    move(ev) {
-      if (!started) {
-        if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < DRAG_THRESHOLD) return;
-        started = true;
-        doc().beginGesture();
-        ui().set({ dragging: true });
-      }
-      const p = clientToStage(section.id, ev.clientX, ev.clientY);
-      const { dx, dy, guides } = dragOffset(ev, p.x - start.x, p.y - start.y, bounds, targets);
-      const d = reachable(bounds, Math.round(dx), Math.round(dy), section);
-      editPose(phase, (next) => Object.assign(next, { dx: pose.dx + d.dx, dy: pose.dy + d.dy }), true);
-      ui().set({ guides: { sectionId: section.id, ...guides } });
-    },
-    up() {
-      if (!started) return click?.();
-      ui().set({ guides: null, dragging: false });
-      doc().endGesture();
-    },
-  });
 }
 
 /** Drag one of a ghost's handles: `change` gets the pose as it was and the pointer around its center. */
@@ -174,7 +206,7 @@ function startGhostTurn(e: React.PointerEvent, section: Section, el: Element, ph
   doc().beginGesture();
   ui().set({ dragging: true });
   trackPointer({
-    move: (ev) => editPose(phase, (pose) => Object.assign(pose, change(ev, at(ev), before)), true),
+    move: (ev) => editPose((pose) => Object.assign(pose, change(ev, at(ev), before)), true),
     up() {
       ui().set({ dragging: false });
       doc().endGesture();
@@ -202,20 +234,43 @@ export function startGhostRotate(e: React.PointerEvent, section: Section, el: El
   });
 }
 
-/** Rubber-band selection inside one section. */
-export function startMarquee(e: React.PointerEvent, sectionId: string, additive: boolean) {
-  const base = additive ? ui().selectedIds : [];
-  const a = clientToStage(sectionId, e.clientX, e.clientY);
+/**
+ * Rubber-band selection: elements of the section it starts in and any ghosts on show, or, if it
+ * touches neither, elements of the section the selection was in. Those ghosts stay on show
+ * meanwhile. A band around nothing leaves the selection as it was; only `click` (released without
+ * dragging) clears it. With Shift it adds to the selection (which is always within one section).
+ */
+export function startMarquee(e: React.PointerEvent, sectionId: string, click: () => void) {
+  const { selectedIds, ghosts, sectionId: homeId, sectionSelected } = ui();
+  const add = e.shiftKey;
+  const shown = shownIds(ui());
+  const home = homeId ? liveSection(homeId) : undefined;
+  const had = home ? selectedParts(home) : [];
+  const order = [...new Set(had.length && homeId ? (add ? [homeId] : [sectionId, homeId]) : [sectionId])];
+  const origin = new Map([sectionId, ...order].map((id) => [id, clientToStage(id, e.clientX, e.clientY)]));
+  let started = false;
+
+  const hitsIn = (id: string, ev: PointerEvent): Part[] => {
+    const rect = rectFromPoints(origin.get(id)!, clientToStage(id, ev.clientX, ev.clientY));
+    return (liveSection(id)?.elements ?? []).flatMap((el) => [
+      ...(intersects(elementBounds(el), rect) ? [{ id: el.id, phase: 'home' as const }] : []),
+      ...PHASES.filter((phase) => shown.includes(el.id) && el[phase] && intersects(aabb(posedBox(el, phase)), rect)).map((phase) => ({ id: el.id, phase })),
+    ]);
+  };
   trackPointer({
     move(ev) {
-      const section = liveSection(sectionId);
-      if (!section) return;
-      const rect = rectFromPoints(a, clientToStage(sectionId, ev.clientX, ev.clientY));
-      if (rect.width < DRAG_THRESHOLD && rect.height < DRAG_THRESHOLD) return;
-      const hits = section.elements.filter((el) => intersects(elementBounds(el), rect)).map((el) => el.id);
-      ui().set({ marquee: { sectionId, rect }, selectedIds: [...new Set([...base, ...hits])], sectionSelected: false });
+      if (!started && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < DRAG_THRESHOLD) return;
+      started = true;
+      const rect = rectFromPoints(origin.get(sectionId)!, clientToStage(sectionId, ev.clientX, ev.clientY));
+      const found = order.map((id) => ({ id, hits: hitsIn(id, ev) })).find((f) => f.hits.length);
+      if (!found) ui().set({ selectedIds, ghosts, sectionId: homeId, sectionSelected });
+      else selectParts(found.id, add ? [...had, ...found.hits.filter((p) => !had.some((q) => samePart(p, q)))] : found.hits);
+      ui().set({ marquee: { sectionId, rect, shown } });
     },
-    up: () => ui().set({ marquee: null }),
+    up() {
+      ui().set({ marquee: null });
+      if (!started) click();
+    },
   });
 }
 

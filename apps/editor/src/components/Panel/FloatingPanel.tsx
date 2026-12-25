@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Project, Section } from '@mg/schema';
-import { intersects, type Rect } from '../../model/geometry';
+import { intersects, lineCrosses, type Point, type Rect } from '../../model/geometry';
+import { ownerIds } from '../../store/selectors';
 import { useUi } from '../../store/uiStore';
 import { surfaceSize } from '../Canvas/canvasGeom';
 import { ElementPanel } from './ElementPanel';
@@ -14,12 +15,13 @@ const MARGIN = 8;
 /**
  * The small settings panel beside the selection: right of it when there's room,
  * else left, else against the canvas edge. Prefers a place where it covers none of `avoid` (the
- * selection's ghosts), also further out beside one of those. Kept inside the visible canvas.
+ * selection's ghosts) and doesn't lie on their `paths`: further out beside one of those, or higher
+ * up or lower down. Kept inside the visible canvas.
  */
-export function FloatingPanel({ project, section, anchor, avoid }: { project: Project; section: Section; anchor: Rect | null; avoid: Rect[] }) {
+export function FloatingPanel({ project, section, anchor, avoid, paths }: { project: Project; section: Section; anchor: Rect | null; avoid: Rect[]; paths: [Point, Point][] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
-  const selectedIds = useUi((s) => s.selectedIds);
+  const sectionMode = useUi((s) => ownerIds(s).length === 0);
 
   useLayoutEffect(() => {
     const h = ref.current?.offsetHeight ?? 0;
@@ -39,14 +41,17 @@ export function FloatingPanel({ project, section, anchor, avoid }: { project: Pr
 
   if (!anchor) return null;
   const size = surfaceSize();
-  const sectionMode = selectedIds.length === 0;
   const anchorTop = sectionMode ? Math.max(anchor.y, 0) + 48 : anchor.y;
-  const top = Math.max(MARGIN, Math.min(anchorTop, size.height - height - MARGIN));
+  const lowest = Math.max(MARGIN, size.height - height - MARGIN);
+  const level = Math.max(MARGIN, Math.min(anchorTop, lowest));
   const edge = size.width - WIDTH - MARGIN;
   const sides = [anchor, ...avoid].flatMap((r) => [r.x + r.width + GAP, r.x - GAP - WIDTH]).filter((x) => x >= MARGIN && x <= edge);
-  const free = sides.find((x) => !avoid.some((r) => intersects(r, { x, y: top, width: WIDTH, height })));
+  const places = [level, MARGIN, lowest].flatMap((y) => sides.map((x) => ({ x, y, width: WIDTH, height })));
+  const clear = places.filter((p) => !avoid.some((r) => intersects(r, p)));
+  const free = clear.find((p) => !paths.some(([a, b]) => lineCrosses(a, b, p))) ?? clear.find((p) => p.y === level);
   const beside = sides.find((x) => x === anchor.x + anchor.width + GAP || x === anchor.x - GAP - WIDTH);
-  const left = sectionMode ? edge : (free ?? beside ?? edge);
+  const left = sectionMode ? edge : (free?.x ?? beside ?? edge);
+  const top = sectionMode ? level : (free?.y ?? level);
 
   return (
     <div

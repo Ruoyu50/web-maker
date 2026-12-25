@@ -83,3 +83,22 @@ export const round = (n: number, places = 2) => {
   const f = 10 ** places;
   return Math.round(n * f) / f;
 };
+
+/** Whether the straight line from `a` to `b` touches a rect. */
+export function lineCrosses(a: Point, b: Point, r: Rect): boolean {
+  let from = 0;
+  let to = 1;
+  for (const [p, d, lo, hi] of [
+    [a.x, b.x - a.x, r.x, r.x + r.width],
+    [a.y, b.y - a.y, r.y, r.y + r.height],
+  ] as const) {
+    if (d === 0) {
+      if (p < lo || p > hi) return false;
+      continue;
+    }
+    const [t0, t1] = [(lo - p) / d, (hi - p) / d];
+    from = Math.max(from, Math.min(t0, t1));
+    to = Math.min(to, Math.max(t0, t1));
+  }
+  return from <= to;
+}

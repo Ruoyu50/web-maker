@@ -5,7 +5,6 @@ import {
   createSection,
   createText,
   defaultFeel,
-  MAX_PIN,
   OVERSHOOT_EASES,
   PHASES,
   pageMap,
@@ -20,13 +19,13 @@ import {
   type Section,
 } from '@mg/schema';
 import type { Draft } from 'immer';
-import { addMove, defaultFadeOut, defaultRange, fitToPin, setRange, shiftRanges, snapRange, type Edge } from '../model/behavior';
+import { addMove, defaultFadeOut, setPinLength, setRange, shiftRanges, snapRange, togglePin, type Edge } from '../model/behavior';
 import { copyElements, pasteElements, type ClipboardPayload } from '../model/clipboard';
 import type { Rect } from '../model/geometry';
 import { deleteElements, findSection, reorderZ, transferElements, type ZOrderOp } from '../model/sectionOps';
-import { moveElements } from '../model/transform';
+import { moveParts, type Part } from '../model/transform';
 import { useDocument } from './documentStore';
-import { activeGhost, currentSection } from './selectors';
+import { currentSection, ownerIds, selectedGhosts, selectedParts } from './selectors';
 import { useUi } from './uiStore';
 
 /*
@@ -35,8 +34,6 @@ import { useUi } from './uiStore';
  */
 
 const PASTE_OFFSET = 20;
-/** Screens a section stays pinned for when pinning is turned on. */
-export const DEFAULT_PIN = 2;
 let clipboard: ClipboardPayload | null = null;
 
 /** Where to put new things: a section and a point in its stage. */
@@ -50,7 +47,7 @@ function ctx() {
   const project = useDocument.getState().project;
   const ui = useUi.getState();
   const section = currentSection(project, ui.sectionId);
-  return { project, section, selected: ui.selectedIds };
+  return { project, section, selected: ui.selectedIds, ghosts: selectedGhosts(section, ui.ghosts), owners: ownerIds(ui) };
 }
 
 /** Commit a change to the current section. */
@@ -76,6 +73,21 @@ export function selectAll(): void {
 
 export function selectSection(id: string): void {
   useUi.getState().set({ sectionId: id, sectionSelected: true, selectedIds: [], editingTextId: null });
+}
+
+/** Select places of elements in one section: the elements themselves and Enter / Leave ghosts. */
+export function selectParts(sectionId: string, parts: readonly Part[]): void {
+  useUi.getState().select(
+    parts.filter((p) => p.phase === 'home').map((p) => p.id),
+    sectionId,
+    parts.flatMap(({ id, phase }) => (phase === 'home' ? [] : [{ id, phase }])),
+  );
+}
+
+/** From ghosts back to the elements: the ones also selected, else the ghosts' own. */
+export function leaveGhosts(): void {
+  const ui = useUi.getState();
+  ui.select(ui.selectedIds.length ? ui.selectedIds : ownerIds(ui));
 }
 
 export function clearSelection(): void {
@@ -140,41 +152,37 @@ export function addImages(assets: Asset[], at?: Placement): void {
 
 // ---------- edit selection ----------
 
-/** Delete the selection. With a ghost selected, only that Enter or Leave goes. */
+/** Delete the selected elements; for a selected ghost, only that Enter or Leave goes. */
 export function deleteSelection(): void {
-  const { selected, section, project } = ctx();
-  const ui = useUi.getState();
-  const ghost = activeGhost(section, selected, ui.ghost);
-  if (ghost) return setMoving(ghost.phase, false);
-  if (selected.length === 0) {
-    if (ui.sectionSelected && section && project && project.sections.length > 1) deleteSection(section.id);
+  const { selected, section, project, ghosts, owners } = ctx();
+  if (selected.length === 0 && ghosts.length === 0) {
+    if (useUi.getState().sectionSelected && section && project && project.sections.length > 1) deleteSection(section.id);
     return;
   }
-  editSection((s) => deleteElements(s, selected));
-  useUi.getState().select([]);
+  editSection((s) => {
+    for (const { el, phase } of ghosts) s.elements.find((e) => e.id === el.id)![phase] = null;
+    deleteElements(s, selected);
+  });
+  useUi.getState().select(selected.length ? [] : owners);
 }
 
-/** Move the selection a little: the selected ghost, or the elements. */
+/** Move whatever is selected a little. */
 export function nudge(dx: number, dy: number): void {
-  const { selected, section } = ctx();
-  const ghost = activeGhost(section, selected, useUi.getState().ghost);
-  if (ghost) {
-    editPose(ghost.phase, (pose) => {
-      pose.dx += dx;
-      pose.dy += dy;
-    });
-  } else if (selected.length) editSection((s) => moveElements(s, selected, dx, dy));
+  const { section } = ctx();
+  const parts = section ? selectedParts(section) : [];
+  if (parts.length) editSection((s) => moveParts(s, parts, dx, dy));
 }
 
 export function copySelection(): void {
-  const { project, section, selected } = ctx();
+  const { project, section, owners } = ctx();
   if (!project || !section) return;
-  clipboard = copyElements(project, section, selected) ?? clipboard;
+  clipboard = copyElements(project, section, owners) ?? clipboard;
 }
 
 export function cutSelection(): void {
   copySelection();
-  useUi.getState().set({ ghost: null });
+  const { owners } = ctx();
+  useUi.getState().select(owners);
   deleteSelection();
 }
 
@@ -193,14 +201,20 @@ export function paste(payload: ClipboardPayload | null = clipboard, offset = PAS
 }
 
 export function duplicateSelection(): void {
-  const { project, section, selected } = ctx();
+  const { project, section, owners } = ctx();
   if (!project || !section) return;
-  paste(copyElements(project, section, selected));
+  paste(copyElements(project, section, owners));
 }
 
 export function zOrder(op: ZOrderOp): void {
-  const { selected } = ctx();
-  if (selected.length) editSection((s) => reorderZ(s, selected, op));
+  const { owners } = ctx();
+  if (owners.length) editSection((s) => reorderZ(s, owners, op));
+}
+
+/** Start typing in a text element (double-click). */
+export function editText(id: string | null): void {
+  const owner = useDocument.getState().project?.sections.find((s) => s.elements.some((el) => el.id === id && el.type === 'text'));
+  if (owner && id) useUi.getState().set({ sectionId: owner.id, selectedIds: [id], editingTextId: id });
 }
 
 /** Change each selected element. `live` joins the current gesture (scrub, color drag). */
@@ -299,34 +313,18 @@ export function updateProject(fn: (p: Draft<Project>) => void, live = false): vo
 
 // ---------- scroll behaviors ----------
 
-/** Pin a section for `pin` screens (0 = unpin). A pinned section's stage is one screen tall. */
-export function setPin(id: string, pin: number | ((old: number) => number), live = false): void {
-  updateSection(
-    id,
-    (s) => {
-      const old = s.pin;
-      const next = typeof pin === 'function' ? pin(old) : pin;
-      s.pin = Math.max(0, Math.min(MAX_PIN, Math.round(next * 2) / 2));
-      if (s.pin > 0) s.height = 1;
-      for (const el of s.elements) fitToPin(el, old, s.pin);
-    },
-    live,
-  );
+/** How long a pinned section stays pinned. */
+export function setPin(id: string, pin: (old: number) => number, live = false): void {
+  updateSection(id, (s) => setPinLength(s, pin(s.pin)), live);
 }
 
-/** Pin the current section and spread the selected elements' moves over the pinned stretch. */
-export function pinForMoves(): void {
-  const { section, selected } = ctx();
-  if (!section) return;
-  updateSection(section.id, (s) => {
-    s.pin = DEFAULT_PIN;
-    s.height = 1;
-    for (const el of s.elements) {
-      if (!selected.includes(el.id)) continue;
-      // The default ranges of a pinned stretch never meet, so the old ones don't matter.
-      for (const phase of PHASES) if (el[phase]) Object.assign(el[phase]!, defaultRange(el, phase, s, 0));
-    }
-  });
+/** Pin a section, or stop pinning it; either way it goes back to how it was then. One undo step. */
+export function switchPin(id: string): void {
+  const { project } = ctx();
+  const index = project?.sections.findIndex((s) => s.id === id) ?? -1;
+  if (!project || index < 0) return;
+  const start = pageMap(project.sections).starts[index]!;
+  updateSection(id, (s) => togglePin(s, start));
 }
 
 /** Where the current section starts on the page, in screens. */
@@ -352,7 +350,7 @@ export function setMoving(phase: Phase, on: boolean): void {
     addMove(el, phase, section, start);
     if (OVERSHOOT_EASES.includes(el.feel.ease)) el.feel = defaultFeel('smooth');
   });
-  if (!on && useUi.getState().ghost === phase) useUi.getState().set({ ghost: null });
+  if (!on) useUi.getState().set({ ghosts: useUi.getState().ghosts.filter((g) => g.phase !== phase || !useUi.getState().selectedIds.includes(g.id)) });
 }
 
 /** "Fade out after": on (at a sensible point) or off. */
@@ -366,15 +364,21 @@ export function setFadingOut(on: boolean): void {
   });
 }
 
-/** Edit where the selected elements enter from or leave to. */
-export function editPose(phase: Phase, apply: (pose: Draft<Pose>, el: Draft<Element>) => void, live = false): void {
-  editSelected((el) => {
-    const move = el[phase];
-    if (!move) return;
-    const { dx, dy } = move.pose;
-    apply(move.pose, el);
-    if (move.pose.dx !== dx || move.pose.dy !== dy) move.clearWindow = true;
-  }, live);
+/** Edit how the selected ghosts look. */
+export function editPose(apply: (pose: Draft<Pose>, el: Draft<Element>, phase: Phase) => void, live = false): void {
+  const { ghosts } = ctx();
+  const fn = (s: Draft<Section>) => {
+    for (const { el, phase } of ghosts) {
+      const target = s.elements.find((e) => e.id === el.id);
+      const move = target?.[phase];
+      if (!target || !move) continue;
+      const { dx, dy } = move.pose;
+      apply(move.pose, target, phase);
+      if (move.pose.dx !== dx || move.pose.dy !== dy) move.clearWindow = true;
+    }
+  };
+  if (live) editSectionGesture(fn);
+  else editSection(fn);
 }
 
 /** Type or scrub when the selected elements enter or leave. */

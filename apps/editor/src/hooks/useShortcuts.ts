@@ -42,18 +42,19 @@ function handleEditKey(e: KeyboardEvent): boolean {
   }
 
   const step = e.shiftKey ? 10 : 1;
+  const any = ui.selectedIds.length + ui.ghosts.length > 0;
   switch (e.key) {
-    case 'ArrowLeft': return ui.selectedIds.length > 0 && run(() => act.nudge(-step, 0));
-    case 'ArrowRight': return ui.selectedIds.length > 0 && run(() => act.nudge(step, 0));
-    case 'ArrowUp': return ui.selectedIds.length > 0 && run(() => act.nudge(0, -step));
-    case 'ArrowDown': return ui.selectedIds.length > 0 && run(() => act.nudge(0, step));
+    case 'ArrowLeft': return any && run(() => act.nudge(-step, 0));
+    case 'ArrowRight': return any && run(() => act.nudge(step, 0));
+    case 'ArrowUp': return any && run(() => act.nudge(0, -step));
+    case 'ArrowDown': return any && run(() => act.nudge(0, step));
     case 'Delete':
     case 'Backspace': return run(() => act.deleteSelection());
     case 'Escape':
       if (ui.pagesOpen) return run(() => ui.set({ pagesOpen: false }));
       if (ui.tool !== 'move') return run(() => ui.set({ tool: 'move' }));
       if (ui.pagePanelOpen) return run(() => ui.set({ pagePanelOpen: false }));
-      if (ui.ghost) return run(() => ui.set({ ghost: null }));
+      if (ui.ghosts.length) return run(() => act.leaveGhosts());
       return run(() => act.clearSelection());
   }
 

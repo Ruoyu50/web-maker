@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import type { Project } from '@mg/schema';
+import { createEllipse, createProject, createSection, neutralPose, type Element, type Move, type Project } from '@mg/schema';
 
 type Mg = { useDocument: any; useUi: any };
 
@@ -74,4 +74,44 @@ export async function sectionOffset(page: Page, index: number): Promise<number> 
   const { screen, top } = await pageSize(page);
   const y = await scroller(page).evaluate((el, i) => el.querySelectorAll('.mg-section')[i]!.getBoundingClientRect().top - el.getBoundingClientRect().top, index);
   return (y - top) / screen;
+}
+
+type Phases = { enter?: boolean; leave?: boolean };
+
+/** A blank screen, a section pinned for 3 with a 200 × 200 ball in its middle, another blank screen. */
+export function ballPage({ enter, leave }: Phases): Project {
+  const p = createProject('Ball');
+  const pinned = createSection('Pinned', { pin: 3, background: '#D9D4C7' });
+  const ball = createEllipse({ name: 'Ball', x: 620, y: 350, width: 200, height: 200 });
+  ball.feel = { preset: 'custom', duration: 0.05, ease: 'linear' };
+  if (enter) ball.enter = { pose: { ...neutralPose(), dx: -860 }, from: 0, to: 1, clearWindow: true };
+  if (leave) ball.leave = { pose: { ...neutralPose(), dx: 860 }, from: 2, to: 3, clearWindow: true };
+  pinned.elements.push(ball);
+  p.sections.push(pinned, createSection('End'));
+  return p;
+}
+
+export const ball = async (page: Page): Promise<Element> => (await state(page)).project.sections[1]!.elements[0]!;
+/** Everything a drag could change: the element's place, and each pose's place on the page. */
+export async function places(page: Page) {
+  const el = await ball(page);
+  const at = (m: Move | null) => m && { x: el.x + m.pose.dx, y: el.y + m.pose.dy };
+  return { home: { x: el.x, y: el.y }, enter: at(el.enter), leave: at(el.leave) };
+}
+export const undoSteps = (page: Page) => page.evaluate(() => (window as any).__mg.useDocument.getState().past.length as number);
+
+/** Open the ball page at its pinned section with the ball selected. */
+export async function openBall(page: Page, phases: Phases = { enter: true, leave: true }) {
+  await openEditor(page);
+  await load(page, ballPage(phases));
+  await scrollScreens(page, 1);
+  await page.mouse.click(...(Object.values(await stagePoint(page, 1, 720, 450)) as [number, number]));
+  await expect(page.getByTestId('selection-frame')).toBeVisible();
+}
+
+/** Drag from one point of the pinned stage to another, without snapping. */
+export async function dragStage(page: Page, from: [number, number], to: [number, number]) {
+  await page.keyboard.down('ControlOrMeta');
+  await drag(page, await stagePoint(page, 1, ...from), await stagePoint(page, 1, ...to));
+  await page.keyboard.up('ControlOrMeta');
 }

@@ -1,15 +1,35 @@
-import type { Element, Section } from '@mg/schema';
+import { PHASES, type Element, type Section } from '@mg/schema';
 import { keepPoses } from './behavior';
-import { center, normalizeAngle, rotatePoint, rotateVec, type Box, type Point, type Rect } from './geometry';
+import { center, normalizeAngle, round, rotatePoint, rotateVec, type Box, type Point, type Rect } from './geometry';
 import { getElements } from './sectionOps';
 
-/** Move the elements by a delta. Where they enter from and leave to stays put. */
-export function moveElements(section: Section, ids: readonly string[], dx: number, dy: number): void {
-  for (const el of getElements(section, ids)) {
-    keepPoses(el, () => {
-      el.x += dx;
-      el.y += dy;
-    });
+/** One of the up to three places of an element: where it stays (home), enters from or leaves to. */
+export interface Part {
+  id: string;
+  phase: 'home' | 'enter' | 'leave';
+}
+
+export const samePart = (a: Part, b: Part) => a.id === b.id && a.phase === b.phase;
+
+/** Move some places of some elements by a delta. All their other places stay put on the page. */
+export function moveParts(section: Section, parts: readonly Part[], dx: number, dy: number): void {
+  if (!dx && !dy) return;
+  for (const el of section.elements) {
+    const has = (phase: Part['phase']) => parts.some((p) => p.id === el.id && p.phase === phase);
+    const home = has('home');
+    if (home) {
+      keepPoses(el, () => {
+        el.x += dx;
+        el.y += dy;
+      });
+    }
+    for (const phase of PHASES) {
+      const move = el[phase];
+      if (!move || !has(phase)) continue;
+      move.pose.dx = round(move.pose.dx + dx) || 0;
+      move.pose.dy = round(move.pose.dy + dy) || 0;
+      if (!home) move.clearWindow = true;
+    }
   }
 }
 

@@ -1,6 +1,7 @@
 import type { Element, Phase, Project, Section } from '@mg/schema';
+import type { Part } from '../model/transform';
 import { useDocument } from './documentStore';
-import { useUi } from './uiStore';
+import { useUi, type GhostRef, type UiState } from './uiStore';
 
 export function currentSection(project: Project | null, sectionId: string | null): Section | null {
   if (!project) return null;
@@ -30,9 +31,25 @@ export function useSelectedElements(): Element[] {
   return selectedElements(section, ids);
 }
 
-/** The selected ghost, if there is one: the element and which of its moves. */
-export function activeGhost(section: Section | null, ids: readonly string[], phase: Phase | null): { el: Element; phase: Phase } | null {
-  if (!phase || ids.length !== 1) return null;
-  const el = section?.elements.find((e) => e.id === ids[0]);
-  return el?.[phase] ? { el, phase } : null;
+/** The selected ghosts that exist in the current section. */
+export function selectedGhosts(section: Section | null, ghosts: readonly GhostRef[]): { el: Element; phase: Phase }[] {
+  return ghosts.flatMap(({ id, phase }) => {
+    const el = section?.elements.find((e) => e.id === id);
+    return el?.[phase] ? [{ el, phase }] : [];
+  });
 }
+
+/** Everything selected in the current section. */
+export function selectedParts(section: Section): Part[] {
+  const { selectedIds, ghosts } = useUi.getState();
+  return [
+    ...selectedElements(section, selectedIds).map((el): Part => ({ id: el.id, phase: 'home' })),
+    ...selectedGhosts(section, ghosts).map(({ el, phase }): Part => ({ id: el.id, phase })),
+  ];
+}
+
+/** Elements with anything selected: the element itself or one of its ghosts. */
+export const ownerIds = (s: Pick<UiState, 'selectedIds' | 'ghosts'>): string[] => [...new Set([...s.selectedIds, ...s.ghosts.map((g) => g.id)])];
+
+/** Elements whose ghosts are on show. */
+export const shownIds = (s: Pick<UiState, 'selectedIds' | 'ghosts' | 'marquee'>): string[] => [...new Set([...ownerIds(s), ...(s.marquee?.shown ?? [])])];
